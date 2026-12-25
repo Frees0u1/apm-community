@@ -16,9 +16,6 @@ import (
 	"voiceover-studio/internal/edl"
 )
 
-// detectTimeout limits one silencedetect run.
-const detectTimeout = 5 * time.Minute
-
 // fillerMax is the longest voiced part between two pauses that counts as a filler candidate.
 const fillerMax = 0.4 // seconds
 
@@ -131,11 +128,10 @@ func BuildEDL(silences []Silence, duration float64, s edl.Settings) edl.EDL {
 // values from 0 to 1 and may be nil. duration is the length of the file.
 //
 // The call uses the same input hardening as ToMaster: no stdin, no shell, only
-// the file protocol, a fixed input demuxer, a file: prefix and a timeout.
+// the file protocol, a fixed input demuxer and a file: prefix. The caller sets
+// the time limit with ctx: the job of the API server has one limit for the whole run.
 // The command only reads the file: its output goes to the null muxer.
 func DetectSilences(ctx context.Context, ffmpegPath, file string, duration time.Duration, s edl.Settings, progress func(float64)) ([]Silence, error) {
-	ctx, cancel := context.WithTimeout(ctx, detectTimeout)
-	defer cancel()
 	filter := fmt.Sprintf("silencedetect=noise=%gdB:d=%g", s.ThresholdDB, float64(s.MinPauseMS)/1000)
 	cmd := exec.CommandContext(ctx, ffmpegPath,
 		"-nostdin", "-hide_banner", "-nostats", "-protocol_whitelist", "file",

@@ -47,16 +47,17 @@ type Converter func(ctx context.Context, src, dst string) error
 
 // Server serves the pages. ASR and LLM are the configured provider names.
 type Server struct {
-	tmpl      *template.Template
-	web       fs.FS
-	asr       string
-	llm       string
-	llmP      provider.LLM
-	store     *store.Store
-	convert   Converter // nil when ffmpeg is missing
-	detect    Detector  // nil when ffmpeg or ffprobe is missing
-	jobs      *registry
-	maxUpload int64
+	tmpl       *template.Template
+	web        fs.FS
+	asr        string
+	llm        string
+	llmP       provider.LLM
+	store      *store.Store
+	convert    Converter // nil when ffmpeg is missing
+	detect     Detector  // nil when ffmpeg or ffprobe is missing
+	jobs       *registry
+	jobTimeout time.Duration
+	maxUpload  int64
 }
 
 // New builds a Server from an FS that holds templates/ and static/. It makes
@@ -68,7 +69,7 @@ func New(web fs.FS, asrName, llmName string, llm provider.LLM, st *store.Store, 
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
-	s := &Server{tmpl: t, web: web, asr: asrName, llm: llmName, llmP: llm, store: st, maxUpload: maxUpload, jobs: newRegistry(maxJobs)}
+	s := &Server{tmpl: t, web: web, asr: asrName, llm: llmName, llmP: llm, store: st, maxUpload: maxUpload, jobs: newRegistry(maxJobs), jobTimeout: defaultJobTimeout}
 	if ffmpegPath != "" {
 		s.convert = func(ctx context.Context, src, dst string) error {
 			return pipeline.ToMaster(ctx, ffmpegPath, src, dst)

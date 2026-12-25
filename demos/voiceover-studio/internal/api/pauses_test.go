@@ -247,6 +247,8 @@ func TestPausesClientDisconnect(t *testing.T) {
 	e := newEnv(t)
 	pid, rid := e.recording(t)
 	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseJob := func() { releaseOnce.Do(func() { close(release) }) }
 	e.srv.detect = func(ctx context.Context, _ string, progress func(float64)) (edl.EDL, error) {
 		progress(0.5)
 		select {
@@ -256,8 +258,16 @@ func TestPausesClientDisconnect(t *testing.T) {
 		}
 		return fakeEDL(), nil
 	}
-	ts := httptest.NewServer(e.h)
+	// The wrapper reports when a stream handler returns.
+	handlerEnded := make(chan struct{}, 1)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		e.h.ServeHTTP(w, r)
+		if strings.HasSuffix(r.URL.Path, "/pauses/events") {
+			handlerEnded <- struct{}{}
+		}
+	}))
 	defer ts.Close()
+	defer releaseJob() // runs before ts.Close, so a failed test does not hang
 	base := ts.URL + "/projects/" + pid + "/recordings/" + rid
 	post(t, base+"/pauses").Body.Close()
 
@@ -274,19 +284,50 @@ func TestPausesClientDisconnect(t *testing.T) {
 	cancel()
 	resp.Body.Close()
 
-	// The server closes the connection: ts.Close waits for all handlers.
-	// The job still finishes.
-	close(release)
+	// The job is still blocked, so only the disconnect can end the handler.
+	select {
+	case <-handlerEnded:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream handler did not end after the client left")
+	}
+	if st, _ := e.srv.jobs.get(jobKey(pid, rid)).snapshot(); st.State != stateRunning {
+		t.Fatalf("job state after the disconnect = %q, want running", st.State)
+	}
+
+	// The job is not tied to the client: it still finishes.
+	releaseJob()
 	wait(t, "job end", func() bool {
 		st, _ := e.srv.jobs.get(jobKey(pid, rid)).snapshot()
 		return st.State == stateDone
 	})
-	done := make(chan struct{})
-	go func() { ts.Close(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("a handler did not end after the client left")
+}
+
+// The job has one time limit. When it runs out, the user gets the message
+// for a timeout, not the one for a failed run.
+func TestPausesJobTimeout(t *testing.T) {
+	e := newEnv(t)
+	e.srv.jobTimeout = 50 * time.Millisecond
+	pid, rid := e.recording(t)
+	e.srv.detect = func(ctx context.Context, _ string, _ func(float64)) (edl.EDL, error) {
+		<-ctx.Done()
+		return edl.EDL{}, ctx.Err()
+	}
+	ts := httptest.NewServer(e.h)
+	defer ts.Close()
+	base := ts.URL + "/projects/" + pid + "/recordings/" + rid
+	post(t, base+"/pauses").Body.Close()
+	wait(t, "job end", func() bool {
+		st, _ := e.srv.jobs.get(jobKey(pid, rid)).snapshot()
+		return st.State == stateError
+	})
+	ev, err := http.Get(base + "/pauses/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ev.Body.Close()
+	events := readEvents(t, ev)
+	if len(events) != 1 || events[0].Name != "error" || !strings.Contains(events[0].Data, "took too long") {
+		t.Fatalf("events = %+v", events)
 	}
 }
 

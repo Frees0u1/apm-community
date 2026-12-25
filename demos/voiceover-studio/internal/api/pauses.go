@@ -19,8 +19,8 @@ import (
 const (
 	// maxJobs limits the pause detections that run at the same time on the server.
 	maxJobs = 2
-	// jobTimeout limits one detection job.
-	jobTimeout = 10 * time.Minute
+	// defaultJobTimeout limits one detection job. It is the only time limit of a run.
+	defaultJobTimeout = 10 * time.Minute
 	// heartbeat is the time between comment lines on an idle event stream.
 	heartbeat = 15 * time.Second
 )
@@ -189,7 +189,7 @@ func (s *Server) startPauses(w http.ResponseWriter, r *http.Request) {
 
 // runDetection runs in the background. Its context does not depend on the request.
 func (s *Server) runDetection(j *job, pid, rid, file string) {
-	ctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), s.jobTimeout)
 	defer cancel()
 	fail := func(msg string) { j.update(func(st *jobState) { st.State, st.Err = stateError, msg }) }
 
