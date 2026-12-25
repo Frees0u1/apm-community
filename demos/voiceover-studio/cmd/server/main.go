@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"voiceover-studio/internal/api"
 	"voiceover-studio/internal/config"
@@ -36,5 +37,10 @@ func run() error {
 		return err
 	}
 	log.Printf("listening on http://%s", cfg.Addr)
-	return http.ListenAndServe(cfg.Addr, srv.Handler())
+	hs := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	return hs.ListenAndServe()
 }
