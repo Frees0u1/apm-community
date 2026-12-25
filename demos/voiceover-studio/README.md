@@ -2,17 +2,44 @@
 
 Voiceover Studio is a local voiceover tool. It builds into one Go binary. The binary starts an HTTP server and serves its pages from `embed.FS`.
 
-This folder holds the skeleton only: the server, the config loader and the provider stubs. Later issues add recording, editing and rendering. The parent issue is [#8](https://github.com/Frees0u1/apm-community/issues/8).
+The server has projects, a script editor, a teleprompter and browser recording. Later issues add editing and rendering. The parent issue is [#8](https://github.com/Frees0u1/apm-community/issues/8).
 
 ## Run
 
-You need Go 1.22 or later. Run these commands in this folder:
+You need Go 1.22 or later and `ffmpeg` (with `ffprobe`) on your `PATH`. The server uses `ffmpeg` to convert each recording. Without `ffmpeg`, the pages work but uploads return an error.
+
+Run this command in this folder:
 
 ```sh
 go run ./cmd/server
 ```
 
-Open `http://127.0.0.1:8080`. The start page shows the configured providers and links to the settings page.
+Open `http://127.0.0.1:8080`. The start page lists the projects, has a form to make a project and links to the settings page.
+
+## Record
+
+1. Make a project on the start page. Open the project.
+2. Write the script. Select **Save script**.
+3. Use the teleprompter. Select **Start** to scroll the script. Select **Pause** to stop. Set the speed and the font size with the sliders. Select **Top** to go back to the start.
+4. Select **Record**. The browser asks for permission to use the microphone. Read the script.
+5. Select **Stop**. The page uploads the recording. The server converts it. The recording appears in the list with an audio player for the master file.
+
+Chrome and Firefox record webm/opus. Safari records mp4/aac. The server accepts both.
+
+## Data folder
+
+The server keeps all data as files in the data directory (`data_dir`, default `data`):
+
+```text
+<data_dir>/projects/<id>/project.json
+<data_dir>/projects/<id>/recordings/<rid>/original.webm (or .mp4, .ogg)
+<data_dir>/projects/<id>/recordings/<rid>/master.wav
+```
+
+- `project.json` holds the name, the script and the list of recordings.
+- `original.*` is the upload without changes.
+- `master.wav` is the converted file: 48 kHz, mono, 16-bit PCM.
+- Each `<id>` and `<rid>` is 16 lowercase hexadecimal characters. The server refuses other values.
 
 ## Check
 
@@ -90,9 +117,11 @@ VOICEOVER_STUDIO_LLM_BASE_URL=http://127.0.0.1:11434/v1 VOICEOVER_STUDIO_LLM_MOD
 - `internal/api`: the HTTP handlers and the router.
 - `internal/config`: the config loader.
 - `internal/provider`: the ASR and LLM interfaces and the factory.
-- `internal/pipeline`, `internal/edl`: empty for now.
+- `internal/store`: the file store for projects and recordings.
+- `internal/pipeline`: the conversion to the master WAV file with `ffmpeg`, and `ffprobe` checks.
+- `internal/edl`: empty for now.
 - `web`: the embedded templates and static files.
 
-## Requirements for later levels
+## Requirements
 
-Later levels need `ffmpeg` on your `PATH`. The skeleton does not call `ffmpeg`.
+The conversion tests need `ffmpeg` and `ffprobe` on your `PATH`. A test skips when one is missing. The CI job installs both.
