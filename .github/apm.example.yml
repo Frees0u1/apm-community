@@ -61,9 +61,14 @@ commands:
   deploy: ""
 
 # Checks the implementer runs before each push; CI (.github/workflows/ci.yml) runs the same commands.
+# A check written as {command, paths} applies only when a changed file matches one of its paths.
+# A demo of another stack adds its own checks here, scoped to its folder.
 checks:
   lint: uv run ruff check .
   format: uv run ruff format --check .
+  homepage-build:
+    command: uv run apm-homepage
+    paths: ["demos/apm-homepage/**"]
 
 # Design skills recommended for Design work: one primary that leads, and up to two secondary ones for a second
 # opinion or one aspect (motion, a platform). Recommendations, not requirements: the design agent uses those that are
@@ -135,7 +140,14 @@ quota:
 review:
   providers: []
   maxReviewers: 2
-  criticalPaths: ["workflow/lib/engine/**", "workflow/lib/permissions.mjs", "workflow/lib/rules.mjs", "shared/config-schema.mjs"]
+  domains:
+    - name: apm-homepage
+      paths: ["demos/apm-homepage/**"]
+      focus: copy in content/site.toml, equal keys in each locale, asset paths
+    - name: repo
+      paths: [".github/**", "pyproject.toml", "uv.lock", "*.md", "demos/README.md"]
+      focus: config that parses, commands and links in the docs that work, every glob matches a tracked file
+  criticalPaths: [".github/**", "pyproject.toml", "uv.lock", "AGENTS.md"]
 
 # Per-clone worker permission examples (optional). Choose the providers you run:
 #   apm-flow permissions init agy --example
