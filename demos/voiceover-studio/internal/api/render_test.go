@@ -507,6 +507,20 @@ func TestDownloadFileNameFromHostileName(t *testing.T) {
 	}
 }
 
+func TestFormatSeconds(t *testing.T) {
+	for _, tc := range []struct {
+		in   float64
+		want string
+	}{
+		{0, "0:00.0"}, {-3, "0:00.0"}, {8.5, "0:08.5"}, {59.94, "0:59.9"}, {59.96, "1:00.0"},
+		{61.25, "1:01.3"}, {102.3, "1:42.3"}, {3599.99, "60:00.0"},
+	} {
+		if got := formatSeconds(tc.in); got != tc.want {
+			t.Errorf("formatSeconds(%v) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
 func TestStreamRender(t *testing.T) {
 	e, _, pid, rid := renderEnv(t)
 	id := renderID(t, e.renderPost(pid, rid).Body.String())

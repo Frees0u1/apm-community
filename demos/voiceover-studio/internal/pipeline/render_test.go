@@ -253,6 +253,47 @@ func TestEncodeMP3(t *testing.T) {
 	}
 }
 
+// A new ffmpeg may drop -filter_complex_script. Render then retries with -/filter_complex.
+func TestRenderFlagFallback(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "calls.log")
+	fake := filepath.Join(dir, "ffmpeg")
+	script := "#!/bin/sh\n" +
+		"echo \"$@\" >> " + log + "\n" +
+		"for a in \"$@\"; do\n" +
+		"  if [ \"$a\" = \"-filter_complex_script\" ]; then echo \"Unrecognized option 'filter_complex_script'.\" >&2; exit 1; fi\n" +
+		"  last=\"$a\"\n" +
+		"done\n" +
+		": > \"${last#file:}\"\n"
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out.wav")
+	if err := Render(context.Background(), fake, "in.wav", out, ivs([2]float64{0, 1}), testRender); err != nil {
+		t.Fatal(err)
+	}
+	calls, _ := os.ReadFile(log)
+	lines := strings.Split(strings.TrimSpace(string(calls)), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], "-filter_complex_script") || !strings.Contains(lines[1], "-/filter_complex") || strings.Contains(lines[1], "-filter_complex_script") {
+		t.Errorf("calls = %q", lines)
+	}
+	if _, err := os.Stat(out); err != nil {
+		t.Errorf("no output: %v", err)
+	}
+	// Another failure is not retried.
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho x >> "+log+"\necho 'Invalid data' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(log)
+	if err := Render(context.Background(), fake, "in.wav", out, ivs([2]float64{0, 1}), testRender); err == nil {
+		t.Error("want an error")
+	}
+	calls, _ = os.ReadFile(log)
+	if n := strings.Count(string(calls), "x\n"); n != 1 {
+		t.Errorf("ffmpeg ran %d times, want 1", n)
+	}
+}
+
 // A fake ffmpeg that has no libmp3lame gives the clear error.
 func TestEncodeMP3NoEncoder(t *testing.T) {
 	fake := filepath.Join(t.TempDir(), "ffmpeg")

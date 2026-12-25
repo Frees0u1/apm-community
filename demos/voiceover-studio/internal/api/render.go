@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"mime"
 	"net/http"
 	"os"
@@ -124,9 +125,8 @@ type renderView struct {
 
 // formatSeconds writes seconds as m:ss.s.
 func formatSeconds(v float64) string {
-	if v < 0 {
-		v = 0
-	}
+	// Round first, so 59.96 gives 1:00.0 and never 0:60.0.
+	v = math.Round(math.Max(v, 0)*10) / 10
 	m := int(v) / 60
 	return fmt.Sprintf("%d:%04.1f", m, v-float64(m*60))
 }
