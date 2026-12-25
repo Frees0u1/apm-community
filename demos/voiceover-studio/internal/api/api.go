@@ -59,6 +59,7 @@ type Server struct {
 	jobs       *registry
 	jobTimeout time.Duration
 	maxUpload  int64
+	edlLocks   edlLocks
 
 	renderer       Renderer // nil when ffmpeg is missing
 	renderSettings pipeline.RenderSettings
@@ -118,6 +119,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/pauses", s.startPauses)
 	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/pauses/events", s.pauseEvents)
 	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/edl.json", s.edlJSON)
+	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/edl/decision", s.edlDecision)
+	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/edl/cut", s.edlCut)
 	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/render", s.renderRecording)
 	mux.HandleFunc("GET /api/projects/{id}/renders/{render_id}/download", s.downloadRender)
 	mux.HandleFunc("GET /api/projects/{id}/renders/{render_id}/stream", s.streamRender)
