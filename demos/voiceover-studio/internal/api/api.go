@@ -80,6 +80,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /projects", s.createProject)
 	mux.HandleFunc("GET /projects/{id}", s.project)
 	mux.HandleFunc("POST /projects/{id}/script", s.saveScript)
+	mux.HandleFunc("GET /projects/{id}/polish/status", s.polishStatus)
+	mux.HandleFunc("POST /projects/{id}/polish", s.polish)
+	mux.HandleFunc("POST /projects/{id}/polish/accept", s.polishAccept)
 	mux.HandleFunc("POST /projects/{id}/recordings", s.upload)
 	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/master.wav", s.master)
 	return mux

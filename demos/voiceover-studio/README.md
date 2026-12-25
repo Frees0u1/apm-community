@@ -115,6 +115,20 @@ To run the integration test against a real server, set the variables and run the
 VOICEOVER_STUDIO_LLM_BASE_URL=http://127.0.0.1:11434/v1 VOICEOVER_STUDIO_LLM_MODEL=qwen2.5:7b go test ./internal/provider -run Integration -v
 ```
 
+## Script polish
+
+Script polish asks the LLM to improve the saved script. Only the server calls the LLM.
+
+1. Write the script and select **Save script**. Polish uses the saved script, not the text that you have not saved.
+2. Select **Polish script**. The page shows the original script and the polished script side by side.
+3. Select **Accept** to replace the stored script with the polished script. The editor shows the new text. Select **Reject** to close the panel. Reject sends no request, and the stored script stays the same.
+
+The prompt is in `prompts/polish.md`. The binary embeds it. To use another model for polish, set `polish` in the `[llm.models]` table (see Configuration).
+
+If the LLM gives an invalid answer twice, or the server does not answer, the page shows a short error. The stored script does not change. The error text never shows the server address.
+
+The page checks the LLM server after it loads. If no server answers, or `llm.provider` is `none`, the **Polish script** button is disabled. The recording features work as before.
+
 ## Layout
 
 - `cmd/server`: the entry point.
@@ -124,6 +138,7 @@ VOICEOVER_STUDIO_LLM_BASE_URL=http://127.0.0.1:11434/v1 VOICEOVER_STUDIO_LLM_MOD
 - `internal/store`: the file store for projects and recordings.
 - `internal/pipeline`: the conversion to the master WAV file with `ffmpeg`, and `ffprobe` checks.
 - `internal/edl`: empty for now.
+- `prompts`: the embedded prompt files of the LLM tasks.
 - `web`: the embedded templates and static files.
 
 ## Requirements
