@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	voiceoverstudio "voiceover-studio"
 	"voiceover-studio/internal/api"
 	"voiceover-studio/internal/config"
 	"voiceover-studio/internal/provider"
@@ -20,7 +21,7 @@ func main() {
 }
 
 func run() error {
-	cfg, err := config.Load("config.toml", "config.local.toml", os.Getenv)
+	cfg, err := config.Load(voiceoverstudio.Defaults, "config.local.toml", os.Getenv)
 	if err != nil {
 		return err
 	}

@@ -27,8 +27,8 @@ From the repository root, add `-C demos/voiceover-studio` after `go`. For exampl
 
 The server reads three sources. A later source overrides an earlier source.
 
-1. `config.toml` holds the defaults.
-2. `config.local.toml` holds your changes. Git ignores this file. The file is optional.
+1. `config.toml` holds the defaults. The binary embeds this file, so it needs no file on disk for the defaults.
+2. `config.local.toml` holds your changes. Git ignores this file. The file is optional. The server reads it from the folder where the server starts. An unknown key in this file stops the server at start.
 3. Environment variables override single values.
 
 | Setting | TOML key | Environment variable | Default |

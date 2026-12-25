@@ -1,6 +1,6 @@
 // Package config loads the settings of the server.
 //
-// Precedence, lowest first: the defaults file, the local file, the environment.
+// Precedence, lowest first: the defaults, the local file, the environment.
 package config
 
 import (
@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 )
@@ -33,17 +34,26 @@ const (
 	EnvLLM     = "VOICEOVER_STUDIO_LLM_PROVIDER"
 )
 
-// Load reads defaultsPath (required), then localPath (optional), then the
-// environment. getenv is os.Getenv in production.
-func Load(defaultsPath, localPath string, getenv func(string) string) (Config, error) {
+// Load decodes defaults (TOML text), then the file at localPath if it exists,
+// then the environment. getenv is os.Getenv in production. An unknown key in
+// either source is an error.
+func Load(defaults []byte, localPath string, getenv func(string) string) (Config, error) {
 	var c Config
-	if _, err := toml.DecodeFile(defaultsPath, &c); err != nil {
-		return Config{}, fmt.Errorf("read %s: %w", defaultsPath, err)
+	md, err := toml.Decode(string(defaults), &c)
+	if err != nil {
+		return Config{}, fmt.Errorf("read defaults: %w", err)
+	}
+	if err := noUnknown("defaults", md); err != nil {
+		return Config{}, err
 	}
 	if _, err := os.Stat(localPath); err == nil {
 		// Decoding into the same struct keeps the values that the file omits.
-		if _, err := toml.DecodeFile(localPath, &c); err != nil {
+		md, err := toml.DecodeFile(localPath, &c)
+		if err != nil {
 			return Config{}, fmt.Errorf("read %s: %w", localPath, err)
+		}
+		if err := noUnknown(localPath, md); err != nil {
+			return Config{}, err
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return Config{}, fmt.Errorf("stat %s: %w", localPath, err)
@@ -53,6 +63,18 @@ func Load(defaultsPath, localPath string, getenv func(string) string) (Config, e
 	override(&c.ASR.Provider, getenv(EnvASR))
 	override(&c.LLM.Provider, getenv(EnvLLM))
 	return c, nil
+}
+
+func noUnknown(name string, md toml.MetaData) error {
+	keys := md.Undecoded()
+	if len(keys) == 0 {
+		return nil
+	}
+	names := make([]string, len(keys))
+	for i, k := range keys {
+		names[i] = k.String()
+	}
+	return fmt.Errorf("%s: unknown key(s): %s", name, strings.Join(names, ", "))
 }
 
 func override(dst *string, v string) {

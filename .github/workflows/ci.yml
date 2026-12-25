@@ -24,6 +24,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: demos/voiceover-studio/go.mod
+          cache-dependency-path: demos/voiceover-studio/go.sum
       - run: sudo apt-get update
       - run: sudo apt-get install -y ffmpeg
       - run: go -C demos/voiceover-studio vet ./...
