@@ -63,7 +63,6 @@ func Merge(base EDL, add []Segment) EDL {
 			walls = append(walls, b)
 		}
 	}
-	sort.SliceStable(walls, func(i, j int) bool { return walls[i].Start < walls[j].Start })
 	var clipped []Segment
 	for _, s := range suggested {
 		clipped = append(clipped, subtract(s, walls)...)
@@ -73,7 +72,6 @@ func Merge(base EDL, add []Segment) EDL {
 		cuts := applied
 		if b.Suggestion {
 			cuts = append(append([]Segment(nil), applied...), clipped...)
-			sort.SliceStable(cuts, func(i, j int) bool { return cuts[i].Start < cuts[j].Start })
 		}
 		out.Segments = append(out.Segments, trim(b, cuts)...)
 	}
