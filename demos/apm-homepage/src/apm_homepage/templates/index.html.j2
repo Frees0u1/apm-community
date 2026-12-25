@@ -31,7 +31,28 @@
         <h2 class="line">{{ s.line }}</h2>
         <ol class="features">
           {% for f in s["items"] %}
-          <li><img class="icon" src="{{ root }}static/img/icons/{{ f.icon }}.svg" alt="" width="44" height="44"><h3>{{ f.title }}</h3><p>{{ f.body }}</p></li>
+          <li class="{{ 'wide' if f.wide | default(false) else '' }}">
+            <div class="text">
+              <img class="icon" src="{{ root }}static/img/icons/{{ f.icon }}.svg" alt="" width="44" height="44">
+              <h3>{{ f.title }}</h3>
+              <p>{{ f.body }}</p>
+            </div>
+            <div class="visual {{ f.visual }}" aria-hidden="true">
+              {% if f.visual == 'flow' %}
+              {% for step in ['Issue', 'Plan', 'Build', 'Review', 'Verify', 'Merge'] %}<span class="step">{{ step }}</span>{% endfor %}
+              {% elif f.visual == 'review' %}
+              <span class="chip"><span class="mark">{{ vendors['claude'] | safe }}</span>writes</span><span class="vs">≠</span><span class="chip dark"><span class="mark">{{ vendors['codex'] | safe }}</span>reviews</span>
+              {% elif f.visual == 'commit' %}
+              <span class="chip ok">✓ Approved</span><code>a1b2c3d</code>
+              {% elif f.visual == 'providers' %}
+              {% for v in site.providers %}<span class="tile"><span class="mark">{{ vendors[v.icon] | safe }}</span></span>{% endfor %}
+              {% elif f.visual == 'blocked' %}
+              <code>$ git push origin main</code><span class="chip no">✕ Blocked</span>
+              {% elif f.visual == 'live' %}
+              <span class="chip live"><span class="dot"></span>Supervisor</span><code>03:12</code>
+              {% endif %}
+            </div>
+          </li>
           {% endfor %}
         </ol>
         {% elif s.kind == 'image' %}
@@ -48,14 +69,13 @@
           <span class="works-label">{{ t.works_with }}</span>
           <ul class="tags">
             {% for v in site.providers %}
-            <li><img src="{{ root }}static/img/vendors/{{ v.icon }}.svg" alt="" width="16" height="16">{{ v.name }}</li>
+            <li><span class="mark" aria-hidden="true">{{ vendors[v.icon] | safe }}</span>{{ v.name }}</li>
             {% endfor %}
             <li class="own">+ {{ t.own_cli }}</li>
           </ul>
         </div>
         {% elif s.kind == 'cta' %}
         <pre><code>{{ site.install }}</code></pre>
-        <p class="contact">{{ t.contact }} · <a href="mailto:{{ site.contact_email }}">{{ site.contact_email }}</a></p>
         {% endif %}
       </div>
       <p class="foot">{{ s.foot }}</p>

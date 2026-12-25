@@ -1,7 +1,8 @@
 # All copy for the APM homepage. Keynote style, as in the APM promo video:
 # each slide is one small label, one huge word or number, one plain line and a small footnote.
 # kind: hero | features | stat | image | cta. Optional keys: suffix, image, alt, poster (a full-bleed background
-# picture), items (the features list: icon, short title, short body; icons are in static/img/icons/).
+# picture), items (the features list: icon, short title, short body, a small visual, wide; icons are in
+# static/img/icons/).
 
 [site]
 name = "APM"
@@ -59,12 +60,12 @@ big = ""
 line = "From GitHub issue to merged PR."
 foot = "Each one below, in numbers."
 items = [
-  { icon = "git-merge", title = "Issue to PR", body = "One issue in, one merged PR out." },
-  { icon = "shield-check", title = "Independent review", body = "No agent grades its own work." },
-  { icon = "badge-check", title = "Exact-commit approval", body = "Only what you approve merges." },
-  { icon = "layers", title = "One work pool", body = "Six agent CLIs share one queue." },
-  { icon = "lock", title = "Least privilege", body = "Each role gets only what it needs." },
-  { icon = "bot", title = "Runs overnight", body = "A supervisor keeps it moving." },
+  { icon = "git-merge", title = "Issue to PR", body = "One issue in, one merged PR out.", visual = "flow", wide = true },
+  { icon = "shield-check", title = "Independent review", body = "No agent grades its own work.", visual = "review" },
+  { icon = "badge-check", title = "Exact-commit approval", body = "Only what you approve merges.", visual = "commit" },
+  { icon = "layers", title = "One work pool", body = "Six agent CLIs share one queue.", visual = "providers", wide = true },
+  { icon = "lock", title = "Least privilege", body = "Each role gets only what it needs.", visual = "blocked", wide = true },
+  { icon = "bot", title = "Runs overnight", body = "A supervisor keeps it moving.", visual = "live" },
 ]
 
 [[locales.en.slides]]
@@ -148,12 +149,12 @@ big = ""
 line = "从 GitHub issue 到合入的 PR。"
 foot = "下面逐条用数字说话。"
 items = [
-  { icon = "git-merge", title = "端到端交付", body = "issue 进，PR 出。" },
-  { icon = "shield-check", title = "独立评审", body = "不给自己打分。" },
-  { icon = "badge-check", title = "精确批准", body = "只合入你批准的提交。" },
-  { icon = "layers", title = "统一工作池", body = "六种 Agent 共享一个队列。" },
-  { icon = "lock", title = "最小权限", body = "每个角色只拿所需。" },
-  { icon = "bot", title = "通宵运行", body = "Supervisor 持续推进。" },
+  { icon = "git-merge", title = "端到端交付", body = "issue 进，PR 出。", visual = "flow", wide = true },
+  { icon = "shield-check", title = "独立评审", body = "不给自己打分。", visual = "review" },
+  { icon = "badge-check", title = "精确批准", body = "只合入你批准的提交。", visual = "commit" },
+  { icon = "layers", title = "统一工作池", body = "六种 Agent 共享一个队列。", visual = "providers", wide = true },
+  { icon = "lock", title = "最小权限", body = "每个角色只拿所需。", visual = "blocked", wide = true },
+  { icon = "bot", title = "通宵运行", body = "Supervisor 持续推进。", visual = "live" },
 ]
 
 [[locales.zh-CN.slides]]
