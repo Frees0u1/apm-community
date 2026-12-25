@@ -4,8 +4,11 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
+	"time"
 )
 
 // ErrNotConfigured is returned by the "none" providers.
@@ -23,16 +26,42 @@ type ASR interface {
 	Transcribe(ctx context.Context, audioPath string) ([]Word, error)
 }
 
-// LLM completes a prompt.
+// Request is one LLM call. Schema is a JSON schema that the answer must match.
+// Task names the job (for example "polish"). A provider can use Task to pick a model.
+type Request struct {
+	Task   string
+	System string
+	User   string
+	Schema json.RawMessage
+}
+
+// LLM completes a request and returns the text of the answer.
 type LLM interface {
-	Complete(ctx context.Context, prompt string) (string, error)
+	Complete(ctx context.Context, req Request) (string, error)
+}
+
+// ModelLister is an optional interface of an LLM. Models returns the names of
+// the models that the server offers. It also shows that the server answers.
+type ModelLister interface {
+	Models(ctx context.Context) ([]string, error)
 }
 
 // Names of the built-in implementations.
 const (
-	NameNone = "none"
-	NameFake = "fake"
+	NameNone             = "none"
+	NameFake             = "fake"
+	NameOpenAICompatible = "openai_compatible"
 )
+
+// LLMOptions holds the settings that NewLLM needs.
+type LLMOptions struct {
+	Name    string
+	BaseURL string
+	Model   string
+	Timeout time.Duration
+	// Models maps a task to a model. A task that is not in the map uses Model.
+	Models map[string]string
+}
 
 // NewASR returns the ASR implementation for name.
 func NewASR(name string) (ASR, error) {
@@ -45,15 +74,17 @@ func NewASR(name string) (ASR, error) {
 	return nil, fmt.Errorf("unknown asr provider %q", name)
 }
 
-// NewLLM returns the LLM implementation for name.
-func NewLLM(name string) (LLM, error) {
-	switch name {
+// NewLLM returns the LLM implementation for opts.Name. It makes no network call.
+func NewLLM(opts LLMOptions) (LLM, error) {
+	switch opts.Name {
 	case NameNone:
 		return noneLLM{}, nil
 	case NameFake:
-		return FakeLLM{}, nil
+		return &FakeLLM{}, nil
+	case NameOpenAICompatible:
+		return newOpenAICompatible(opts)
 	}
-	return nil, fmt.Errorf("unknown llm provider %q", name)
+	return nil, fmt.Errorf("unknown llm provider %q", opts.Name)
 }
 
 type noneASR struct{}
@@ -64,7 +95,7 @@ func (noneASR) Transcribe(context.Context, string) ([]Word, error) {
 
 type noneLLM struct{}
 
-func (noneLLM) Complete(context.Context, string) (string, error) {
+func (noneLLM) Complete(context.Context, Request) (string, error) {
 	return "", fmt.Errorf("llm: %w", ErrNotConfigured)
 }
 
@@ -76,10 +107,63 @@ func (FakeASR) Transcribe(context.Context, string) ([]Word, error) {
 	return []Word{{"hello", 0, 0.5}, {"world", 0.6, 1.0}}, nil
 }
 
-// FakeLLM returns fixed output. It is for tests.
-type FakeLLM struct{}
+// Reply is one scripted answer of FakeLLM. A non-nil Err wins over Text.
+type Reply struct {
+	Text string
+	Err  error
+}
 
-// Complete returns a fixed string.
-func (FakeLLM) Complete(context.Context, string) (string, error) {
-	return "fake completion", nil
+// FakeLLM returns scripted output and records the requests that it gets. It is
+// for tests. With an empty script it returns the fixed text "fake completion".
+// When the script has run out, Complete returns an error.
+type FakeLLM struct {
+	mu       sync.Mutex
+	script   []Reply
+	scripted bool
+	requests []Request
+
+	// ModelList and ModelsErr are the result of Models.
+	ModelList []string
+	ModelsErr error
+}
+
+// NewScriptedLLM returns a FakeLLM that answers with replies, in order.
+func NewScriptedLLM(replies ...Reply) *FakeLLM {
+	return &FakeLLM{script: replies, scripted: true}
+}
+
+// Complete returns the next scripted reply.
+func (f *FakeLLM) Complete(_ context.Context, req Request) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.requests = append(f.requests, req)
+	if !f.scripted {
+		return "fake completion", nil
+	}
+	if len(f.script) == 0 {
+		return "", errors.New("fake llm: script is empty")
+	}
+	r := f.script[0]
+	f.script = f.script[1:]
+	if r.Err != nil {
+		return "", r.Err
+	}
+	return r.Text, nil
+}
+
+// Requests returns a copy of the requests received so far.
+func (f *FakeLLM) Requests() []Request {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]Request(nil), f.requests...)
+}
+
+// Models returns ModelList and ModelsErr.
+func (f *FakeLLM) Models(context.Context) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ModelsErr != nil {
+		return nil, f.ModelsErr
+	}
+	return append([]string(nil), f.ModelList...), nil
 }
