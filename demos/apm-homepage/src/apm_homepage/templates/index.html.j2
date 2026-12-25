@@ -31,7 +31,7 @@
         <h2 class="line">{{ s.line }}</h2>
         <ol class="features">
           {% for f in s["items"] %}
-          <li><h3>{{ f.title }}</h3><p>{{ f.body }}</p></li>
+          <li><img class="icon" src="{{ root }}static/img/icons/{{ f.icon }}.svg" alt="" width="44" height="44"><h3>{{ f.title }}</h3><p>{{ f.body }}</p></li>
           {% endfor %}
         </ol>
         {% elif s.kind == 'image' %}

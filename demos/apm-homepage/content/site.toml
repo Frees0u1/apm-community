@@ -1,7 +1,7 @@
 # All copy for the APM homepage. Keynote style, as in the APM promo video:
 # each slide is one small label, one huge word or number, one plain line and a small footnote.
 # kind: hero | features | stat | image | cta. Optional keys: suffix, image, alt, poster (a full-bleed background
-# picture), items (the features list).
+# picture), items (the features list: icon, short title, short body; icons are in static/img/icons/).
 
 [site]
 name = "APM"
@@ -59,12 +59,12 @@ big = ""
 line = "From GitHub issue to merged PR."
 foot = "Each one below, in numbers."
 items = [
-  { title = "End to end", body = "An issue goes in. A merged PR comes out." },
-  { title = "Independent review", body = "The coder never grades its own work." },
-  { title = "You approve one commit", body = "Only the exact commit you approve merges." },
-  { title = "Every agent, one pool", body = "Six agent CLIs share the work. When one runs dry, the next picks up." },
-  { title = "Roles, not prompts", body = "Each agent gets only the permissions its role needs." },
-  { title = "Runs while you sleep", body = "A supervisor keeps work moving and wakes you only when it matters." },
+  { icon = "git-merge", title = "Issue to PR", body = "One issue in, one merged PR out." },
+  { icon = "shield-check", title = "Independent review", body = "No agent grades its own work." },
+  { icon = "badge-check", title = "Exact-commit approval", body = "Only what you approve merges." },
+  { icon = "layers", title = "One work pool", body = "Six agent CLIs share one queue." },
+  { icon = "lock", title = "Least privilege", body = "Each role gets only what it needs." },
+  { icon = "bot", title = "Runs overnight", body = "A supervisor keeps it moving." },
 ]
 
 [[locales.en.slides]]
@@ -148,12 +148,12 @@ big = ""
 line = "从 GitHub issue 到合入的 PR。"
 foot = "下面逐条用数字说话。"
 items = [
-  { title = "端到端交付", body = "一条 issue 进去，一个合入的 PR 出来。" },
-  { title = "独立评审与验证", body = "写代码的从不给自己打分。" },
-  { title = "只合入你批准的提交", body = "合入的正是你批准的那一个 commit。" },
-  { title = "所有 Agent 一个工作池", body = "六个 Agent CLI 共享工作，一个额度用完，下一个接上。" },
-  { title = "按角色授权", body = "每个 Agent 只拿到它的角色需要的权限。" },
-  { title = "睡觉时也在跑", body = "Supervisor 持续推进工作，只在要紧时叫你。" },
+  { icon = "git-merge", title = "端到端交付", body = "issue 进，PR 出。" },
+  { icon = "shield-check", title = "独立评审", body = "不给自己打分。" },
+  { icon = "badge-check", title = "精确批准", body = "只合入你批准的提交。" },
+  { icon = "layers", title = "统一工作池", body = "六种 Agent 共享一个队列。" },
+  { icon = "lock", title = "最小权限", body = "每个角色只拿所需。" },
+  { icon = "bot", title = "通宵运行", body = "Supervisor 持续推进。" },
 ]
 
 [[locales.zh-CN.slides]]

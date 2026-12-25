@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from apm_homepage.build import DEFAULT_CONTENT, build, load_content
+from apm_homepage.build import DEFAULT_CONTENT, PACKAGE_DIR, build, load_content
 
 
 @pytest.fixture
@@ -68,4 +68,6 @@ def test_features_slide_follows_the_hero() -> None:
     for loc in load_content(DEFAULT_CONTENT)["locales"].values():
         slides = loc["slides"]
         assert slides[1]["kind"] == "features"
-        assert all(item["title"] and item["body"] for item in slides[1]["items"])
+        for item in slides[1]["items"]:
+            assert item["title"] and item["body"]
+            assert (PACKAGE_DIR / "static" / "img" / "icons" / f"{item['icon']}.svg").is_file()
