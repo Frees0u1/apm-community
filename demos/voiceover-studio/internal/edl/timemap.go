@@ -47,6 +47,23 @@ func (m TimeMap) RemovedTotal() float64 {
 	return t
 }
 
+// Kept returns the source intervals that stay in the result, in order. They are
+// the gaps between the merged removed intervals. An interval is never empty.
+func (m TimeMap) Kept() []Interval {
+	var out []Interval
+	pos := 0.0
+	for _, r := range m.removed {
+		if r.Start > pos {
+			out = append(out, Interval{pos, r.Start})
+		}
+		pos = r.End
+	}
+	if pos < m.source {
+		out = append(out, Interval{pos, m.source})
+	}
+	return out
+}
+
 // OutputDuration returns the length of the edited result in seconds.
 func (m TimeMap) OutputDuration() float64 { return m.source - m.RemovedTotal() }
 

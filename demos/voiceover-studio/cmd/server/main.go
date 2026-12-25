@@ -12,6 +12,7 @@ import (
 	"voiceover-studio/internal/api"
 	"voiceover-studio/internal/config"
 	"voiceover-studio/internal/edl"
+	"voiceover-studio/internal/pipeline"
 	"voiceover-studio/internal/provider"
 	"voiceover-studio/internal/store"
 	"voiceover-studio/web"
@@ -63,6 +64,9 @@ func run() error {
 		MinPauseMS:  cfg.Pauses.MinPauseMS,
 		KeepPauseMS: cfg.Pauses.KeepPauseMS,
 		ThresholdDB: cfg.Pauses.ThresholdDB,
+	}, pipeline.RenderSettings{
+		CrossfadeMS: cfg.Render.CrossfadeMS,
+		TargetLUFS:  cfg.Render.TargetLUFS,
 	})
 	if err != nil {
 		return err
