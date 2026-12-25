@@ -8,6 +8,26 @@
   <li class="muted">No recordings yet.</li>
   {{end}}
 </ul>{{end}}
+{{define "polish-button"}}<button type="button" id="polish-btn"{{if .Available}} hx-post="/projects/{{.ID}}/polish" hx-target="#polish-panel" hx-swap="innerHTML" hx-disabled-elt="this"{{else}} disabled{{end}}>Polish script</button>
+{{if not .Available}}<span class="muted">The LLM server is not available.</span>{{end}}{{end}}
+{{define "polish-error"}}<p class="error" role="alert">{{.Message}}</p>{{end}}
+{{define "polish-panel"}}<div class="polish-compare">
+  <div>
+    <h3>Original</h3>
+    <pre class="polish-text">{{.Original}}</pre>
+  </div>
+  <div>
+    <h3>Polished</h3>
+    <pre class="polish-text">{{.Polished}}</pre>
+  </div>
+</div>
+<form class="row" hx-post="/projects/{{.ID}}/polish/accept" hx-target="#polish-panel" hx-swap="innerHTML">
+  <textarea name="script" hidden>{{.Polished}}</textarea>
+  <button type="submit">Accept</button>
+  <button type="button" data-polish-reject>Reject</button>
+</form>{{end}}
+{{define "polish-accepted"}}<textarea hidden data-polish-accepted>{{.Polished}}</textarea>
+<p class="muted" role="status">Polished script saved.</p>{{end}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -16,6 +36,7 @@
   <title>{{.P.Name}} - Voiceover Studio</title>
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/htmx.min.js" defer></script>
+  <script src="/static/polish.js" defer></script>
   <script src="/static/teleprompter.js" defer></script>
   <script src="/static/recorder.js" defer></script>
 </head>
@@ -33,6 +54,11 @@
           <span id="script-status" class="muted" role="status"></span>
         </div>
       </form>
+      <div class="row">
+        <span id="polish-status" hx-get="/projects/{{.P.ID}}/polish/status" hx-trigger="load" hx-swap="innerHTML"><button type="button" disabled>Polish script</button></span>
+      </div>
+      <p class="muted">Polish uses the saved script. Save your edits first.</p>
+      <div id="polish-panel" class="polish-panel" aria-live="polite"></div>
     </section>
 
     <section>
