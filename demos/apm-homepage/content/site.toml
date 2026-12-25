@@ -1,6 +1,6 @@
 # All copy for the APM homepage. Keynote style, as in the APM promo video:
 # each slide is one small label, one huge word or number, one plain line and a small footnote.
-# kind: hero | stat | image | cta. Optional keys: suffix, image, alt.
+# kind: hero | stat | image | cta. Optional keys: suffix, image, alt, poster (a full-bleed background picture).
 
 [site]
 name = "APM"
@@ -23,6 +23,7 @@ footer = "Open source · MIT · Runs in Paseo · Built with APM"
 kind = "hero"
 label = "Agent Program Manager"
 big = "APM"
+poster = "hero-factory.jpg"
 line = "The TPM for the agent era."
 foot = "It runs the line, so you don't have to."
 
@@ -93,6 +94,7 @@ footer = "开源 · MIT · 运行于 Paseo · 由 APM 开发"
 kind = "hero"
 label = "Agent Program Manager"
 big = "APM"
+poster = "hero-factory.jpg"
 line = "Agent 时代的 TPM。"
 foot = "产线交给它，你不用再盯着。"
 

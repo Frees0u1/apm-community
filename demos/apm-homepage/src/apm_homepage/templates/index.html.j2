@@ -22,6 +22,9 @@
   <main id="top">
     {% for s in t.slides %}
     <section class="slide {{ s.kind }}" id="{{ 'start' if s.kind == 'cta' else 's' ~ loop.index }}">
+      {% if s.poster is defined %}
+      <img class="poster" src="{{ root }}static/img/{{ s.poster }}" alt="" fetchpriority="high">
+      {% endif %}
       <div class="body">
         <p class="label">{{ s.label }}</p>
         {% if s.kind == 'image' %}
