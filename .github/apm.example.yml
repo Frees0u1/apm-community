@@ -69,6 +69,12 @@ checks:
   homepage-build:
     command: uv run apm-homepage
     paths: ["demos/apm-homepage/**"]
+  voiceover-vet:
+    command: "go -C demos/voiceover-studio vet ./..."
+    paths: ["demos/voiceover-studio/**"]
+  voiceover-test:
+    command: "go -C demos/voiceover-studio test ./..."
+    paths: ["demos/voiceover-studio/**"]
 
 # Design skills recommended for Design work: one primary that leads, and up to two secondary ones for a second
 # opinion or one aspect (motion, a platform). Recommendations, not requirements: the design agent uses those that are
@@ -144,6 +150,9 @@ review:
     - name: apm-homepage
       paths: ["demos/apm-homepage/**"]
       focus: copy in content/site.toml, equal keys in each locale, asset paths
+    - name: voiceover-studio
+      paths: ["demos/voiceover-studio/**"]
+      focus: Go correctness, config precedence, embed paths, provider interfaces, no secrets or hosts in defaults
     - name: repo
       paths: [".github/**", "pyproject.toml", "uv.lock", "*.md", "demos/README.md"]
       focus: config that parses, commands and links in the docs that work, every glob matches a tracked file

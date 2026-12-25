@@ -16,3 +16,16 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest
       - run: uv run apm-homepage
+
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: demos/voiceover-studio/go.mod
+          cache-dependency-path: demos/voiceover-studio/go.sum
+      - run: sudo apt-get update
+      - run: sudo apt-get install -y ffmpeg
+      - run: go -C demos/voiceover-studio vet ./...
+      - run: go -C demos/voiceover-studio test ./...

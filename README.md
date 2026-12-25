@@ -11,6 +11,7 @@ Projects built with [APM](https://github.com/Frees0u1/apm), the program manager 
 | Demo | Stack | What it shows |
 |---|---|---|
 | [APM homepage](demos/apm-homepage) | Python, Jinja2, static HTML/CSS | The APM website in keynote style: one huge number and one line per slide, bilingual, from one content file |
+| [Voiceover Studio](demos/voiceover-studio) | Go, net/http, htmx | A local voiceover tool in one binary (skeleton: server, config, provider stubs) |
 
 More demos follow. Each demo is one folder under [`demos/`](demos) with its own README.
 

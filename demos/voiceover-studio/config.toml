@@ -1,0 +1,9 @@
+# Defaults. Override in config.local.toml (ignored by git) or with VOICEOVER_STUDIO_* variables.
+addr = "127.0.0.1:8080"
+data_dir = "data"
+
+[asr]
+provider = "none"
+
+[llm]
+provider = "none"
