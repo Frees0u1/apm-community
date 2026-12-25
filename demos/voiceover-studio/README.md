@@ -45,7 +45,7 @@ Each segment of the edit decision list (EDL) has one of these reasons:
 | `false-start` | `cut` | A run of words that belongs to no line of the script. The confidence is 0.5. It is a suggestion. |
 | `retake` | `cut` | An earlier reading of a script line that the speaker read again. The last reading stays. The confidence is 0.8. It is not a suggestion. |
 
-The `align` package finds the `filler`, `false-start` and `retake` segments. The `Merge` function of the `edl` package adds them to the pause segments. An added segment wins over a pause segment that it overlaps. Detection with speech-to-text is not part of the pause job yet.
+The `align` package finds the `filler`, `false-start` and `retake` segments. The `Merge` function of the `edl` package adds them to the pause segments. An applied added segment (`filler`, `retake`) wins over each segment that it overlaps. A suggestion (`false-start`) never removes an applied segment: `Merge` clips it around the applied parts. Detection with speech-to-text is not part of the pause job yet.
 
 Only one job runs for each recording. A second start returns the job that runs. The server runs at most two jobs at the same time. A job stops after 10 minutes.
 

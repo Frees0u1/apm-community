@@ -253,11 +253,20 @@ func findReadings(lines []scriptLine, stream []token, opts Options) []reading {
 		}
 		c := cands[best]
 		out = append(out, reading{line: best, first: c.first, end: c.end, matched: c.matched})
-		for j := c.first; j <= c.end; j++ {
+		// Claim whole words: no other reading can start or end inside a word
+		// that this reading uses.
+		lo, hi := c.first, c.end
+		for lo > 0 && stream[lo-1].word == stream[c.first].word {
+			lo--
+		}
+		for hi+1 < len(stream) && stream[hi+1].word == stream[c.end].word {
+			hi++
+		}
+		for j := lo; j <= hi; j++ {
 			claimed[j] = true
 		}
 		for i := range lines {
-			if cands[i].ok && cands[i].first <= c.end && c.first <= cands[i].end {
+			if cands[i].ok && cands[i].first <= hi && lo <= cands[i].end {
 				valid[i] = false
 			}
 		}
@@ -266,12 +275,14 @@ func findReadings(lines []scriptLine, stream []token, opts Options) []reading {
 
 // better reports whether candidate a of line la beats candidate b of line lb.
 func better(a candidate, la scriptLine, b candidate, lb scriptLine) bool {
+	// More matched tokens first: a long line that is read with one error must
+	// claim its words before a short line can take one of them.
+	if len(a.matched) != len(b.matched) {
+		return len(a.matched) > len(b.matched)
+	}
 	ra, rb := a.ratio(len(la.tokens)), b.ratio(len(lb.tokens))
 	if ra != rb {
 		return ra > rb
-	}
-	if len(a.matched) != len(b.matched) {
-		return len(a.matched) > len(b.matched)
 	}
 	return a.first < b.first
 }

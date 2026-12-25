@@ -1,6 +1,9 @@
 package edl
 
-import "sort"
+import (
+	"math"
+	"sort"
+)
 
 // reasonRank gives the priority of the reasons that Merge joins. A higher
 // number wins.
@@ -19,26 +22,63 @@ func reasonRank(reason string) int {
 // Merge adds segments to base and returns the new EDL. Base is not changed.
 //
 // Merge clips each added segment to [0, Source] and drops one that becomes
-// empty. It turns every added segment into a cut. Added segments that overlap
-// each other become one segment. The joined segment has the reason of the
-// highest priority (retake, then filler, then false-start), the highest
-// confidence, and it is a suggestion only when all its parts are suggestions.
+// empty or has a NaN confidence. It clamps the confidence to 0 to 1 and turns
+// every added segment into a cut.
 //
-// An added segment wins over each base segment that it overlaps. Merge trims
-// the base segment to the parts outside the added segment. It drops a trimmed
-// shorten part whose length is at or below Keep. Segments that only touch do
-// not overlap. The segments of the result are in order of Start, and the result
-// passes Validate when base does.
+// Added segments that overlap each other become one segment, if they are both
+// applied or both suggestions. The joined segment has the reason of the highest
+// priority (retake, then filler, then false-start) and the highest confidence.
+//
+// An applied added segment wins over each base segment that it overlaps, and
+// over each added suggestion that it overlaps. Merge trims the other segment to
+// the parts outside the applied segment. It drops a trimmed shorten part whose
+// length is at or below Keep.
+//
+// A suggestion is not applied until a person accepts it, so it must not remove
+// an applied edit. An added suggestion wins only over a base suggestion (for
+// example a filler candidate). Merge clips it around every applied segment.
+//
+// Segments that only touch do not overlap. The segments of the result are in
+// order of Start, and the result passes Validate when base does.
 func Merge(base EDL, add []Segment) EDL {
 	out := base
 	out.Segments = nil
 	out.MissingLines = append([]MissingLine(nil), base.MissingLines...)
 
-	joined := joinAdds(clipAdds(add, base.Source))
-	for _, b := range base.Segments {
-		out.Segments = append(out.Segments, trim(b, joined)...)
+	var applied, suggested []Segment
+	for _, s := range clipAdds(add, base.Source) {
+		if s.Suggestion {
+			suggested = append(suggested, s)
+		} else {
+			applied = append(applied, s)
+		}
 	}
-	out.Segments = append(out.Segments, joined...)
+	applied = joinAdds(applied)
+	suggested = joinAdds(suggested)
+
+	// Clip each added suggestion around the applied segments.
+	walls := append([]Segment(nil), applied...)
+	for _, b := range base.Segments {
+		if !b.Suggestion {
+			walls = append(walls, b)
+		}
+	}
+	sort.SliceStable(walls, func(i, j int) bool { return walls[i].Start < walls[j].Start })
+	var clipped []Segment
+	for _, s := range suggested {
+		clipped = append(clipped, subtract(s, walls)...)
+	}
+
+	for _, b := range base.Segments {
+		cuts := applied
+		if b.Suggestion {
+			cuts = append(append([]Segment(nil), applied...), clipped...)
+			sort.SliceStable(cuts, func(i, j int) bool { return cuts[i].Start < cuts[j].Start })
+		}
+		out.Segments = append(out.Segments, trim(b, cuts)...)
+	}
+	out.Segments = append(out.Segments, applied...)
+	out.Segments = append(out.Segments, clipped...)
 	sort.SliceStable(out.Segments, func(i, j int) bool { return out.Segments[i].Start < out.Segments[j].Start })
 	return out
 }
@@ -53,9 +93,10 @@ func clipAdds(add []Segment, source float64) []Segment {
 		if s.End > source {
 			s.End = source
 		}
-		if !(s.Start < s.End) { // also false for NaN
+		if !(s.Start < s.End) || math.IsNaN(s.Confidence) { // the first is also false for NaN
 			continue
 		}
+		s.Confidence = math.Min(1, math.Max(0, s.Confidence))
 		s.Action = ActionCut
 		s.Keep = 0
 		out = append(out, s)
@@ -87,11 +128,26 @@ func joinAdds(sorted []Segment) []Segment {
 	return out
 }
 
-// trim returns the parts of b outside the cuts. The cuts are sorted and do not
-// overlap each other.
+// trim returns the parts of the base segment b outside the cuts. It drops a
+// trimmed shorten part whose length is at or below Keep.
 func trim(b Segment, cuts []Segment) []Segment {
+	pieces := subtract(b, cuts)
+	if len(pieces) == 1 && pieces[0] == b {
+		return pieces
+	}
+	var out []Segment
+	for _, p := range pieces {
+		if p.Action == ActionShorten && p.End-p.Start <= p.Keep {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// subtract returns the parts of b outside the cuts.
+func subtract(b Segment, cuts []Segment) []Segment {
 	pieces := []Segment{b}
-	trimmed := false
 	for _, c := range cuts {
 		var next []Segment
 		for _, p := range pieces {
@@ -99,7 +155,6 @@ func trim(b Segment, cuts []Segment) []Segment {
 				next = append(next, p)
 				continue
 			}
-			trimmed = true
 			if c.Start > p.Start {
 				left := p
 				left.End = c.Start
@@ -113,15 +168,5 @@ func trim(b Segment, cuts []Segment) []Segment {
 		}
 		pieces = next
 	}
-	if !trimmed {
-		return pieces
-	}
-	var out []Segment
-	for _, p := range pieces {
-		if p.Action == ActionShorten && p.End-p.Start <= p.Keep {
-			continue
-		}
-		out = append(out, p)
-	}
-	return out
+	return pieces
 }

@@ -167,6 +167,32 @@ func TestAlignEdgeCases(t *testing.T) {
 			t.Fatalf("result = %+v", res)
 		}
 	})
+	t.Run("a one-word line does not take a word of a longer line", func(t *testing.T) {
+		script := "Say hello to the new studio\nHello."
+		words := []provider.Word{
+			w("say", 0), w("hello", 0.2), w("to", 0.4), w("the", 0.6), w("nu", 0.8), w("studio", 1.0),
+			w("hello", 2),
+		}
+		res := Align(script, words, Options{})
+		if len(res.Segments) != 0 || len(res.Missing) != 0 {
+			t.Fatalf("result = %+v", res)
+		}
+	})
+	t.Run("one ASR word is not split between two readings", func(t *testing.T) {
+		script := "我爱你\n了大家好"
+		words := []provider.Word{
+			{Text: "我爱", Start: 0, End: 0.4},
+			{Text: "你了", Start: 0.4, End: 0.8},
+			{Text: "大家好", Start: 0.8, End: 1.4},
+			{Text: "我爱你", Start: 2.0, End: 2.8},
+		}
+		res := Align(script, words, Options{})
+		// The word "你了" belongs to the kept line, so the retake stops before it.
+		checkSegments(t, res.Segments, []want{{0, 0.4, edl.ReasonRetake, false}})
+		if len(res.Missing) != 0 {
+			t.Fatalf("missing = %+v", res.Missing)
+		}
+	})
 	t.Run("options", func(t *testing.T) {
 		words := []provider.Word{w("the", 0), w("quick", 0.2), w("brown", 0.4)}
 		if res := Align("The quick brown fox jumps", words, Options{}); len(res.Missing) != 0 {

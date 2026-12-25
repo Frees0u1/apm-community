@@ -2,6 +2,7 @@ package edl
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 )
@@ -30,7 +31,11 @@ func TestMerge(t *testing.T) {
 		{"shorten trimmed above keep stays", []Segment{pause(2, 6, 0.5)}, []Segment{asr(3, 4, ReasonFiller, false, 0.9)}, [][2]float64{{2, 3}, {3, 4}, {4, 6}}},
 		{"adds clipped to the source", nil, []Segment{asr(-1, 0.5, ReasonFiller, false, 0.9), asr(9.5, 12, ReasonFiller, false, 0.9)}, [][2]float64{{0, 0.5}, {9.5, 10}}},
 		{"empty add after clip is dropped", nil, []Segment{asr(11, 12, ReasonFiller, false, 0.9), asr(3, 3, ReasonFiller, false, 0.9)}, nil},
-		{"adds overlap each other", nil, []Segment{asr(3, 5, ReasonFalseStart, true, 0.5), asr(4, 6, ReasonRetake, false, 0.8)}, [][2]float64{{3, 6}}},
+		{"applied add overlaps a suggestion add", nil, []Segment{asr(3, 5, ReasonFalseStart, true, 0.5), asr(4, 6, ReasonRetake, false, 0.8)}, [][2]float64{{3, 4}, {4, 6}}},
+		{"suggestion add keeps an applied pause", []Segment{pause(5.3, 7.7, 0.3)}, []Segment{asr(5, 8, ReasonFalseStart, true, 0.5)}, [][2]float64{{5, 5.3}, {5.3, 7.7}, {7.7, 8}}},
+		{"suggestion add keeps an applied silence cut", []Segment{seg(0, 2, ActionCut, 0)}, []Segment{asr(1, 3, ReasonFalseStart, true, 0.5)}, [][2]float64{{0, 2}, {2, 3}}},
+		{"suggestion add replaces a suggestion base", []Segment{cand}, []Segment{asr(3.9, 4.2, ReasonFalseStart, true, 0.5)}, [][2]float64{{3.9, 4.2}, {4.2, 4.3}}},
+		{"suggestion add inside an applied pause vanishes", []Segment{pause(2, 6, 0.5)}, []Segment{asr(3, 4, ReasonFalseStart, true, 0.5)}, [][2]float64{{2, 6}}},
 		{"adds that touch stay apart", nil, []Segment{asr(3, 4, ReasonFiller, false, 0.9), asr(4, 5, ReasonFalseStart, true, 0.5)}, [][2]float64{{3, 4}, {4, 5}}},
 	}
 	for _, tc := range tests {
@@ -68,9 +73,48 @@ func TestMergeJoinedSegment(t *testing.T) {
 	if s.Reason != ReasonFiller || !s.Suggestion || s.Confidence != 0.9 || s.Action != ActionCut {
 		t.Fatalf("joined = %+v", s)
 	}
-	got = Merge(base, []Segment{asr(3, 5, ReasonFalseStart, true, 0.5), asr(4, 6, ReasonRetake, false, 0.8)})
-	if s := got.Segments[0]; s.Reason != ReasonRetake || s.Suggestion {
-		t.Fatalf("joined with a retake = %+v", s)
+	got = Merge(base, []Segment{asr(3, 5, ReasonFalseStart, false, 0.5), asr(4, 6, ReasonRetake, false, 0.8)})
+	if s := got.Segments[0]; len(got.Segments) != 1 || s.Reason != ReasonRetake || s.Suggestion {
+		t.Fatalf("joined with a retake = %+v", got.Segments)
+	}
+}
+
+// A suggestion must stay a suggestion: an applied add that overlaps it by a few
+// milliseconds must not turn it into an applied cut.
+func TestMergeKeepsSuggestions(t *testing.T) {
+	base := EDL{Version: Version, Source: 10}
+	got := Merge(base, []Segment{
+		asr(3.00, 3.25, ReasonFiller, false, 0.9),
+		asr(3.20, 6.00, ReasonFalseStart, true, 0.5),
+	})
+	if err := got.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Segments) != 2 {
+		t.Fatalf("segments = %+v", got.Segments)
+	}
+	a, b := got.Segments[0], got.Segments[1]
+	if a.Reason != ReasonFiller || a.Suggestion || !near(a.End, 3.25) {
+		t.Fatalf("applied part = %+v", a)
+	}
+	if b.Reason != ReasonFalseStart || !b.Suggestion || !near(b.Start, 3.25) || !near(b.End, 6) {
+		t.Fatalf("suggestion part = %+v", b)
+	}
+}
+
+func TestMergeBadConfidence(t *testing.T) {
+	base := EDL{Version: Version, Source: 10}
+	nan := math.NaN()
+	got := Merge(base, []Segment{
+		asr(1, 2, ReasonFiller, false, nan),
+		asr(3, 4, ReasonFiller, false, 1.2),
+		asr(5, 6, ReasonFiller, false, -0.5),
+	})
+	if err := got.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Segments) != 2 || got.Segments[0].Confidence != 1 || got.Segments[1].Confidence != 0 {
+		t.Fatalf("segments = %+v", got.Segments)
 	}
 }
 
