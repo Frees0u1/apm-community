@@ -24,6 +24,16 @@ def test_pages_link_assets_that_exist(site: Path) -> None:
             assert (page.parent / ref).resolve().is_file(), f"{page}: missing {ref}"
 
 
+def test_pages_use_no_root_relative_paths(site: Path) -> None:
+    # GitHub Pages serves the site under /apm-community/, so "/x" would break.
+    pages = sorted(site.rglob("*.html"))
+    assert pages
+    for page in pages:
+        html = page.read_text(encoding="utf-8")
+        for ref in re.findall(r'(?:src|href)="(/(?!/)[^"]*)"', html):
+            raise AssertionError(f"{page}: root-relative path {ref}")
+
+
 def test_language_switch_and_lang_attribute(site: Path) -> None:
     en = (site / "index.html").read_text(encoding="utf-8")
     zh = (site / "zh-CN" / "index.html").read_text(encoding="utf-8")

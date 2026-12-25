@@ -6,6 +6,10 @@ The homepage of [APM](https://github.com/Frees0u1/apm), built as a static site w
 - All copy is in `content/site.toml`, one table per locale (English and Simplified Chinese).
 - `src/apm_homepage/build.py` renders `dist/index.html` and `dist/<locale>/index.html`, and copies `static/`.
 
+## Live site
+
+The site is at <https://frees0u1.github.io/apm-community/>. The Pages workflow (`.github/workflows/pages.yml`) deploys it on each push to `main`.
+
 ## Run
 
 ```sh
