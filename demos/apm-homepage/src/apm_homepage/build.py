@@ -70,11 +70,47 @@ def build(content_path: Path = DEFAULT_CONTENT, out_dir: Path = DEFAULT_OUT) -> 
     return written
 
 
+PAGES_HOME = "home"
+
+REDIRECT_PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>APM</title>
+<meta http-equiv="refresh" content="0; url={target}">
+<link rel="canonical" href="{target}">
+</head>
+<body>
+<p><a href="{target}">Open the APM homepage</a></p>
+</body>
+</html>
+"""
+
+
+def build_pages(content_path: Path = DEFAULT_CONTENT, out_dir: Path = DEFAULT_OUT) -> list[Path]:
+    """Write the GitHub Pages layout: the site in out_dir/home, a redirect at out_dir."""
+    written = build(content_path, out_dir / PAGES_HOME)
+    index = out_dir / "index.html"
+    index.write_text(REDIRECT_PAGE.format(target=f"{PAGES_HOME}/"), encoding="utf-8")
+    written.append(index)
+    return written
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--content", type=Path, default=DEFAULT_CONTENT)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument(
+        "--pages",
+        type=Path,
+        metavar="DIR",
+        help="write the GitHub Pages layout (site in DIR/home, redirect at DIR) instead of --out",
+    )
     args = parser.parse_args(argv)
-    for path in build(args.content, args.out):
+    if args.pages:
+        written = build_pages(args.content, args.pages)
+    else:
+        written = build(args.content, args.out)
+    for path in written:
         print(f"wrote {path}")
     return 0
