@@ -10,70 +10,82 @@
 </head>
 <body>
   <header class="nav">
-    <a class="brand" href="{{ root }}{{ 'index.html' if locale == site.default_locale else locale ~ '/index.html' }}">
-      <img src="{{ root }}static/img/apm-icon-light.svg" alt="" width="28" height="28">{{ site.name }}
-    </a>
+    <a class="brand" href="#top"><img src="{{ root }}static/img/apm-icon-light.svg" alt="" width="28" height="28">{{ site.name }}</a>
     <nav>
-      <a href="#why">{{ t.nav_why }}</a>
-      <a href="#flow">{{ t.nav_flow }}</a>
-      <a href="#board">{{ t.nav_board }}</a>
-      <a href="#start">{{ t.nav_start }}</a>
       {% for s in switch if s.code != locale %}
-      <a class="lang" href="{{ root }}{{ s.path }}" hreflang="{{ s.code }}">{{ s.label }}</a>
+      <a href="{{ root }}{{ s.path }}" hreflang="{{ s.code }}">{{ s.label }}</a>
       {% endfor %}
+      <a href="{{ site.repo_url }}">{{ t.github }}</a>
     </nav>
   </header>
 
-  <main>
-    <section class="hero">
-      <h1>{{ t.tagline }}</h1>
-      <p class="lead">{{ t.lead }}</p>
-      <p class="cta">
-        <a class="button primary" href="#start">{{ t.cta_primary }}</a>
-        <a class="button" href="{{ site.repo_url }}">{{ t.cta_secondary }}</a>
-      </p>
-    </section>
-
-    <section id="why">
-      <h2>{{ t.why_title }}</h2>
-      <ul class="grid">
-        {% for f in t.features %}
-        <li class="card"><h3>{{ f.title }}</h3><p>{{ f.body }}</p></li>
-        {% endfor %}
-      </ul>
-    </section>
-
-    <section id="flow">
-      <h2>{{ t.flow_title }}</h2>
-      <img class="wide" src="{{ root }}static/img/{{ t.flow_image }}" alt="{{ t.flow_alt }}" loading="lazy">
-      <ol class="steps">
-        {% for s in t.steps %}
-        <li><h3>{{ s.title }}</h3><p>{{ s.body }}</p></li>
-        {% endfor %}
-      </ol>
-    </section>
-
-    <section id="board">
-      <h2>{{ t.board_title }}</h2>
-      <p>{{ t.board_lead }}</p>
-      <div class="shots">
-        {% for s in t.shots %}
-        <figure><img src="{{ root }}static/img/{{ s.image }}" alt="{{ s.caption }}" loading="lazy"><figcaption>{{ s.caption }}</figcaption></figure>
-        {% endfor %}
+  <main id="top">
+    {% for s in t.slides %}
+    <section class="slide {{ s.kind }}" id="{{ 'start' if s.kind == 'cta' else 's' ~ loop.index }}">
+      {% if s.poster is defined %}
+      <img class="poster" src="{{ root }}static/img/{{ s.poster }}" alt="" fetchpriority="high">
+      {% endif %}
+      <div class="body">
+        <p class="label">{{ s.label }}</p>
+        {% if s.kind == 'features' %}
+        <h2 class="line">{{ s.line }}</h2>
+        <ol class="features">
+          {% for f in s["items"] %}
+          <li class="{{ 'wide' if f.wide | default(false) else '' }}">
+            <div class="text">
+              <img class="icon" src="{{ root }}static/img/icons/{{ f.icon }}.svg" alt="" width="44" height="44">
+              <h3>{{ f.title }}</h3>
+              <p>{{ f.body }}</p>
+            </div>
+            <div class="visual {{ f.visual }}" aria-hidden="true">
+              {% if f.visual == 'flow' %}
+              {% for step in ['Issue', 'Plan', 'Build', 'Review', 'Verify', 'Merge'] %}<span class="step">{{ step }}</span>{% endfor %}
+              {% elif f.visual == 'review' %}
+              <span class="chip"><span class="mark">{{ vendors['claude'] | safe }}</span>writes</span><span class="vs">≠</span><span class="chip dark"><span class="mark">{{ vendors['codex'] | safe }}</span>reviews</span>
+              {% elif f.visual == 'commit' %}
+              <span class="chip ok">✓ Approved</span><code>a1b2c3d</code>
+              {% elif f.visual == 'providers' %}
+              {% for v in site.providers %}<span class="tile"><span class="mark">{{ vendors[v.icon] | safe }}</span></span>{% endfor %}
+              {% elif f.visual == 'blocked' %}
+              <code>$ git push origin main</code><span class="chip no">✕ Blocked</span>
+              {% elif f.visual == 'live' %}
+              <span class="chip live"><span class="dot"></span>Supervisor</span><code>03:12</code>
+              {% endif %}
+            </div>
+          </li>
+          {% endfor %}
+        </ol>
+        {% elif s.kind == 'image' %}
+        <img class="shot" src="{{ root }}static/img/{{ s.image }}" alt="{{ s.alt }}" loading="lazy">
+        {% else %}
+        <p class="big{{ ' word' if s.big|length > 4 else '' }}"><span class="grad">{{ s.big }}{{ s.suffix | default('') }}</span></p>
+        {% endif %}
+        {% if s.kind != 'features' %}
+        <p class="line">{{ s.line }}</p>
+        {% endif %}
+        {% if s.kind == 'hero' %}
+        <p class="cta"><a class="button primary" href="#start">{{ t.get_started }}</a><a class="button" href="{{ site.repo_url }}">{{ t.github }}</a></p>
+        <div class="works">
+          <span class="works-label">{{ t.works_with }}</span>
+          <ul class="tags">
+            {% for v in site.providers %}
+            <li><span class="mark" aria-hidden="true">{{ vendors[v.icon] | safe }}</span>{{ v.name }}</li>
+            {% endfor %}
+            <li class="own">+ {{ t.own_cli }}</li>
+          </ul>
+        </div>
+        {% elif s.kind == 'cta' %}
+        <pre><code>{{ site.install }}</code></pre>
+        {% endif %}
       </div>
+      <p class="foot">{{ s.foot }}</p>
     </section>
-
-    <section id="start">
-      <h2>{{ t.start_title }}</h2>
-      <p>{{ t.start_lead }}</p>
-      <pre><code>{{ site.install }}</code></pre>
-      <p>{{ t.start_after }}</p>
-    </section>
+    {% endfor %}
   </main>
 
   <footer>
     <p>{{ t.footer }}</p>
-    <p><a href="{{ site.repo_url }}">GitHub</a> · <a href="{{ site.community_url }}">APM Community</a> · <a href="{{ site.paseo_url }}">Paseo</a></p>
+    <p><a href="{{ site.repo_url }}">GitHub</a> · <a href="{{ site.community_url }}">APM Community</a> · <a href="{{ site.paseo_url }}">Paseo</a> · {{ t.contact }} <a href="mailto:{{ site.contact_email }}">{{ site.contact_email }}</a></p>
   </footer>
 </body>
 </html>

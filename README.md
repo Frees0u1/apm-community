@@ -10,7 +10,7 @@ Projects built with [APM](https://github.com/Frees0u1/apm), the program manager 
 
 | Demo | Stack | What it shows |
 |---|---|---|
-| [APM homepage](demos/apm-homepage) | Python, Jinja2, static HTML/CSS | The APM website: a bilingual static site built from one content file |
+| [APM homepage](demos/apm-homepage) | Python, Jinja2, static HTML/CSS | The APM website in keynote style: one huge number and one line per slide, bilingual, from one content file |
 
 More demos follow. Each demo is one folder under [`demos/`](demos) with its own README.
 

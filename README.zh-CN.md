@@ -10,7 +10,7 @@
 
 | Demo | 技术栈 | 内容 |
 |---|---|---|
-| [APM 官网首页](demos/apm-homepage) | Python、Jinja2、静态 HTML/CSS | APM 官网：由一份内容文件生成的中英双语静态站点 |
+| [APM 官网首页](demos/apm-homepage) | Python、Jinja2、静态 HTML/CSS | keynote 风格的 APM 官网：每屏一个巨字一句话，中英双语，由一份内容文件生成 |
 
 更多 demo 陆续加入。每个 demo 是 [`demos/`](demos) 下的一个目录，自带 README。
 

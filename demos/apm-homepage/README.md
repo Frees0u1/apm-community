@@ -2,6 +2,7 @@
 
 The homepage of [APM](https://github.com/Frees0u1/apm), built as a static site with Python and Jinja2.
 
+- Keynote style, as in the APM promo video: each slide is one label, one huge word or number, one line and a footnote.
 - All copy is in `content/site.toml`, one table per locale (English and Simplified Chinese).
 - `src/apm_homepage/build.py` renders `dist/index.html` and `dist/<locale>/index.html`, and copies `static/`.
 

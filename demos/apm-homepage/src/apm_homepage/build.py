@@ -48,6 +48,10 @@ def build(content_path: Path = DEFAULT_CONTENT, out_dir: Path = DEFAULT_OUT) -> 
         shutil.rmtree(out_dir)
     shutil.copytree(PACKAGE_DIR / "static", out_dir / "static")
 
+    vendors = {
+        svg.stem: svg.read_text(encoding="utf-8")
+        for svg in (PACKAGE_DIR / "static" / "img" / "vendors").glob("*.svg")
+    }
     switch = [
         {"code": code, "label": loc["label"], "path": page_path(code, default_locale).as_posix()}
         for code, loc in content["locales"].items()
@@ -56,7 +60,9 @@ def build(content_path: Path = DEFAULT_CONTENT, out_dir: Path = DEFAULT_OUT) -> 
     for code, loc in content["locales"].items():
         rel = page_path(code, default_locale)
         root = "../" * (len(rel.parts) - 1)
-        html = template.render(site=site, t=loc, locale=code, root=root, switch=switch)
+        html = template.render(
+            site=site, t=loc, locale=code, root=root, switch=switch, vendors=vendors
+        )
         target = out_dir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(html, encoding="utf-8")

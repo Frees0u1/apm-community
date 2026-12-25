@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from apm_homepage.build import DEFAULT_CONTENT, build, load_content
+from apm_homepage.build import DEFAULT_CONTENT, PACKAGE_DIR, build, load_content
 
 
 @pytest.fixture
@@ -42,3 +42,32 @@ def test_unknown_default_locale_is_rejected(tmp_path: Path) -> None:
     bad.write_text('[site]\ndefault_locale = "fr"\n[locales.en]\nlabel = "English"\n')
     with pytest.raises(ValueError):
         load_content(bad)
+
+
+def test_every_locale_has_the_same_slides() -> None:
+    locales = load_content(DEFAULT_CONTENT)["locales"]
+    kinds = [[s["kind"] for s in loc["slides"]] for loc in locales.values()]
+    assert all(k == kinds[0] for k in kinds)
+    assert kinds[0][0] == "hero" and kinds[0][-1] == "cta"
+    for loc in locales.values():
+        for slide in loc["slides"]:
+            assert slide["label"] and slide["line"] and slide["foot"]
+            assert slide["big"] or slide["kind"] in ("image", "features")
+
+
+def test_hero_lists_providers_and_pages_show_contact(site: Path) -> None:
+    content = load_content(DEFAULT_CONTENT)
+    for page in (site / "index.html", site / "zh-CN" / "index.html"):
+        html = page.read_text(encoding="utf-8")
+        for provider in content["site"]["providers"]:
+            assert provider["name"] in html
+        assert f'href="mailto:{content["site"]["contact_email"]}"' in html
+
+
+def test_features_slide_follows_the_hero() -> None:
+    for loc in load_content(DEFAULT_CONTENT)["locales"].values():
+        slides = loc["slides"]
+        assert slides[1]["kind"] == "features"
+        for item in slides[1]["items"]:
+            assert item["title"] and item["body"]
+            assert (PACKAGE_DIR / "static" / "img" / "icons" / f"{item['icon']}.svg").is_file()

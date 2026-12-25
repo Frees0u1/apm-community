@@ -1,143 +1,212 @@
-# All copy for the APM homepage. One table per locale under [locales].
+# All copy for the APM homepage. Keynote style, as in the APM promo video:
+# each slide is one small label, one huge word or number, one plain line and a small footnote.
+# kind: hero | features | stat | image | cta. Optional keys: suffix, image, alt, poster (a full-bleed background
+# picture), items (the features list: icon, short title, short body, a small visual, wide; icons are in
+# static/img/icons/).
+
 [site]
 name = "APM"
 default_locale = "en"
 repo_url = "https://github.com/Frees0u1/apm"
 paseo_url = "https://paseo.sh"
 community_url = "https://github.com/Frees0u1/apm-community"
-install = """npm install -g github:Frees0u1/apm
-cd your-repo
-apm-flow setup
-paseo plugin install git:Frees0u1/apm"""
+install = "npm install -g github:Frees0u1/apm"
+contact_email = "loskyer@gmail.com"
+
+# The agent CLIs shown as "works with" tags; icons are in static/img/vendors/.
+[[site.providers]]
+name = "Claude Code"
+icon = "claude"
+[[site.providers]]
+name = "Codex"
+icon = "codex"
+[[site.providers]]
+name = "Antigravity"
+icon = "agy"
+[[site.providers]]
+name = "CodeBuddy"
+icon = "codebuddy"
+[[site.providers]]
+name = "OpenCode"
+icon = "opencode"
+[[site.providers]]
+name = "Muse"
+icon = "muse"
 
 [locales.en]
 label = "English"
 lang = "en"
-title = "APM: the program manager for AI coding agents"
-description = "APM is an open-source orchestrator for AI coding agents. It moves GitHub issues through plan, code, test, review and verify. You approve what merges."
-nav_why = "Why APM"
-nav_flow = "How it works"
-nav_board = "Board"
-nav_start = "Quick start"
-tagline = "One person, one AI engineering team."
-lead = "APM takes issues from GitHub and moves them through a delivery line: plan, code, test, review and verify. You do three things: set priorities, answer questions and approve merges."
-cta_primary = "Get started"
-cta_secondary = "View on GitHub"
-why_title = "Why APM"
-flow_title = "From issue to merged code"
-flow_image = "readme-delivery-flow-en.png"
-flow_alt = "Delivery flow: queue, dispatch, implementation and tests, review and verification, maintainer approval, merge and cleanup"
-board_title = "One board for every repository"
-board_lead = "Progress, decisions and PRs of all your repositories in one place. It also works on a phone."
-start_title = "Quick start"
-start_lead = "You need Paseo, Node.js 22.6 or later, Git, the GitHub CLI with a signed-in account, and one AI coding agent CLI."
-start_after = "Open the APM board in Paseo, select your repository and turn on the engine. Move an issue to Ready, and an agent starts work."
-footer = "APM is open source under the MIT License. This page is a demo in APM Community, built with APM."
+title = "APM: the TPM for the agent era"
+description = "APM runs your AI coding agents like a delivery line: plan, code, review, verify, merge. You approve one exact commit."
+get_started = "Get started"
+github = "GitHub"
+works_with = "Works with"
+own_cli = "your own CLI"
+contact = "Contact"
+footer = "Open source · MIT · Runs in Paseo · Built with APM"
 
-[[locales.en.features]]
-title = "Use all of your subscriptions"
-body = "Many agents work at the same time. When one account reaches its quota, the work moves to another account."
-[[locales.en.features]]
-title = "Every change gets checked"
-body = "Local tests, an independent review, a verifier check and GitHub CI. Only the commit that you approve merges."
-[[locales.en.features]]
-title = "GitHub stays the record"
-body = "Issue states, reviews and approvals are labels and comments in GitHub. Your team needs no new tool."
-[[locales.en.features]]
-title = "Use the agents you have"
-body = "Claude Code, Codex, CodeBuddy Code, Antigravity CLI, OpenCode, Muse and custom CLIs."
-[[locales.en.features]]
-title = "Least access per role"
-body = "Each role gets only the access it needs. APM blocks a push to main and a merge by an agent."
-[[locales.en.features]]
-title = "A supervisor watches the work"
-body = "It reports progress, gives advice, and can answer routine requests for you."
+[[locales.en.slides]]
+kind = "hero"
+label = "Agent Program Manager"
+big = "APM"
+poster = "hero-factory.jpg"
+line = "The TPM for the agent era."
+foot = "It runs the line, so you don't have to."
 
-[[locales.en.steps]]
-title = "Dispatch"
-body = "Move an issue to Ready. The engine selects it by priority and dependencies and starts an agent."
-[[locales.en.steps]]
-title = "Build and review"
-body = "The agent writes code and runs tests in its own Git worktree, then opens a PR. Other agents review and verify it."
-[[locales.en.steps]]
-title = "Merge"
-body = "You approve on the board. The engine merges the PR, closes the issue and cleans up."
+[[locales.en.slides]]
+kind = "features"
+label = "Core features"
+big = ""
+line = "From GitHub issue to merged PR."
+foot = "Each one below, in numbers."
+items = [
+  { icon = "git-merge", title = "Issue to PR", body = "One issue in, one merged PR out.", visual = "flow", wide = true },
+  { icon = "shield-check", title = "Independent review", body = "No agent grades its own work.", visual = "review" },
+  { icon = "badge-check", title = "Exact-commit approval", body = "Only what you approve merges.", visual = "commit" },
+  { icon = "layers", title = "One work pool", body = "Six agent CLIs share one queue.", visual = "providers", wide = true },
+  { icon = "lock", title = "Least privilege", body = "Each role gets only what it needs.", visual = "blocked", wide = true },
+  { icon = "bot", title = "Runs overnight", body = "A supervisor keeps it moving.", visual = "live" },
+]
 
-[[locales.en.shots]]
+[[locales.en.slides]]
+kind = "stat"
+label = "Prompt. Wait. Check. Repeat."
+big = "1"
+line = "Say what you need, in one sentence."
+foot = "APM turns it into a ready-to-pick issue. Agents plan, code, review and verify it."
+
+[[locales.en.slides]]
+kind = "stat"
+label = "Your part"
+big = "3"
+line = "Set priorities. Answer questions. Approve one exact commit."
+foot = "The coder never grades its own work: an independent reviewer and a verifier check every PR."
+
+[[locales.en.slides]]
+kind = "stat"
+label = "Merged pull requests a day"
+big = "10"
+suffix = "×"
+line = "Same maintainer. Ten times the output."
+foot = "7-day rolling average, one maintainer's repositories, June–December 2026. Public GitHub and git history. Rounded."
+
+[[locales.en.slides]]
+kind = "stat"
+label = "Merged pull requests, each repo's busiest 17 days"
+big = "~2"
+suffix = "×"
+line = "One maintainer. Ahead of every one of them."
+foot = "Not a fair fight: different projects, scopes, eras and PR sizes. It only shows how much throughput one person gets. Public GitHub data, December 2026."
+
+[[locales.en.slides]]
+kind = "stat"
+label = "Output with quota to spare"
+big = "3"
+suffix = "×"
+line = "The ceiling is your quota, not your team."
+foot = "Merged PRs a day on APM's own repository: about 25 on tight quota, about 70 with quota to spare. Rounded."
+
+[[locales.en.slides]]
+kind = "image"
+label = "Many lines. All at once."
+big = ""
 image = "board-agents-live.png"
-caption = "Agents: where each issue is"
-[[locales.en.shots]]
-image = "board-reviews-light.png"
-caption = "For you: what waits for you"
-[[locales.en.shots]]
-image = "board-tasks-light.png"
-caption = "Tasks: issues by state"
-[[locales.en.shots]]
-image = "board-stats-light.png"
-caption = "Stats: delivery and cost"
+alt = "The APM board: each issue moves on a lane through plan, implement, review, verify, approval and merge"
+line = "Every agent on your subscription stays busy, around the clock."
+foot = "Claude Code · Codex · CodeBuddy · Antigravity · OpenCode · Muse · your own CLI"
+
+[[locales.en.slides]]
+kind = "cta"
+label = "APM — the TPM for the agent era."
+big = "Out now."
+line = "One person, one AI engineering team."
+foot = "Needs Paseo, Node.js 22.6+, Git, the GitHub CLI and one agent CLI."
 
 [locales.zh-CN]
 label = "简体中文"
 lang = "zh-CN"
-title = "APM：AI 编程智能体的项目经理"
-description = "APM 是开源的多智能体研发编排工具：自动从 GitHub 领需求，规划、开发、自测、评审、验证，最后由你拍板合入。"
-nav_why = "为什么用"
-nav_flow = "工作方式"
-nav_board = "看板"
-nav_start = "快速开始"
-tagline = "一个人带一支 AI 研发团队。"
-lead = "APM 把 Claude Code、Codex 等 AI 编程智能体组织成一条流水线：领需求、写代码、自测、互相评审、验证。你只做三件事：排优先级、回答问题、批准合入。"
-cta_primary = "开始使用"
-cta_secondary = "GitHub 仓库"
-why_title = "为什么用 APM"
-flow_title = "一条需求怎么变成合入的代码"
-flow_image = "readme-delivery-flow-zh-CN.png"
-flow_alt = "交付流程：需求入队、监工派工、实现与测试、评审与验证、维护者审批、合入与善后"
-board_title = "所有仓库，一个看板"
-board_lead = "进展、待办决策和待评审 PR 都在一个看板里，手机上也能处理。"
-start_title = "快速开始"
-start_lead = "需要 Paseo、Node.js 22.6 及以上、Git、已登录的 GitHub CLI，以及一个 AI 编程智能体 CLI。"
-start_after = "在 Paseo 里打开 APM 看板，选择仓库并开启引擎。把 Issue 放进 Ready，智能体就会开工。"
-footer = "APM 以 MIT 协议开源。本页是 APM Community 中的一个 demo，由 APM 开发。"
+title = "APM：Agent 时代的 TPM"
+description = "APM 把 AI 编程智能体组织成一条交付产线：规划、开发、评审、验证、合入。你只批准一个确定的提交。"
+get_started = "开始使用"
+github = "GitHub"
+works_with = "支持"
+own_cli = "自定义 CLI"
+contact = "联系"
+footer = "开源 · MIT · 运行于 Paseo · 由 APM 开发"
 
-[[locales.zh-CN.features]]
-title = "订阅不再闲着"
-body = "多个智能体同时开工，一个账号的额度用完，工作自动交给另一个。"
-[[locales.zh-CN.features]]
-title = "质量有人把关"
-body = "自测、独立评审、验证和 GitHub CI。只有你批准的那个提交才会合入。"
-[[locales.zh-CN.features]]
-title = "一切留在 GitHub"
-body = "需求状态、评审意见、审批记录都是 GitHub 上的标签和评论，不需要新系统。"
-[[locales.zh-CN.features]]
-title = "不挑智能体"
-body = "支持 Claude Code、Codex、CodeBuddy Code、Antigravity CLI、OpenCode、Muse 和自定义 CLI。"
-[[locales.zh-CN.features]]
-title = "权限按角色收紧"
-body = "智能体只能做本角色该做的事，推主分支、自行合入一律拦截。"
-[[locales.zh-CN.features]]
-title = "有个副驾驶帮你盯着"
-body = "Supervisor 随时汇报进度、给出建议，也能替你处理日常审批。"
+[[locales.zh-CN.slides]]
+kind = "hero"
+label = "Agent Program Manager"
+big = "APM"
+poster = "hero-factory.jpg"
+line = "Agent 时代的 TPM。"
+foot = "产线交给它，你不用再盯着。"
 
-[[locales.zh-CN.steps]]
-title = "派工"
-body = "把 Issue 放进 Ready，引擎按优先级和依赖挑选，并启动智能体。"
-[[locales.zh-CN.steps]]
-title = "开发与评审"
-body = "智能体在独立的 Git worktree 里写代码、跑测试、开 PR，再由其他智能体评审和验证。"
-[[locales.zh-CN.steps]]
-title = "合入"
-body = "你在看板上批准，引擎自动合入、关闭 Issue、清理现场。"
+[[locales.zh-CN.slides]]
+kind = "features"
+label = "核心功能"
+big = ""
+line = "从 GitHub issue 到合入的 PR。"
+foot = "下面逐条用数字说话。"
+items = [
+  { icon = "git-merge", title = "端到端交付", body = "issue 进，PR 出。", visual = "flow", wide = true },
+  { icon = "shield-check", title = "独立评审", body = "不给自己打分。", visual = "review" },
+  { icon = "badge-check", title = "精确批准", body = "只合入你批准的提交。", visual = "commit" },
+  { icon = "layers", title = "统一工作池", body = "六种 Agent 共享一个队列。", visual = "providers", wide = true },
+  { icon = "lock", title = "最小权限", body = "每个角色只拿所需。", visual = "blocked", wide = true },
+  { icon = "bot", title = "通宵运行", body = "Supervisor 持续推进。", visual = "live" },
+]
 
-[[locales.zh-CN.shots]]
+[[locales.zh-CN.slides]]
+kind = "stat"
+label = "写提示。等结果。查代码。再来一遍。"
+big = "1"
+line = "一句话说出需求。"
+foot = "APM 把它整理成可以开工的 issue，Agent 们接手规划、开发、评审和验证。"
+
+[[locales.zh-CN.slides]]
+kind = "stat"
+label = "你只做"
+big = "3"
+line = "排优先级。回答问题。批准一个确定的提交。"
+foot = "写代码的从不给自己打分：每个 PR 都经过独立 reviewer 和 verifier。"
+
+[[locales.zh-CN.slides]]
+kind = "stat"
+label = "每天合并的 PR 数"
+big = "10"
+suffix = "×"
+line = "同一个维护者，十倍产出。"
+foot = "7 天滚动平均，同一位维护者的仓库，2026 年 6–12 月。数据来自公开 GitHub 与 git 历史，已取整。"
+
+[[locales.zh-CN.slides]]
+kind = "stat"
+label = "各仓库最繁忙的 17 天里合并的 PR 数"
+big = "~2"
+suffix = "×"
+line = "只有一位维护者，却领先所有项目。"
+foot = "这不是公平的比较：项目、范围、时代和 PR 大小都不同，只为展示一个人能获得多大的吞吐量。公开 GitHub 数据，2026 年 12 月。"
+
+[[locales.zh-CN.slides]]
+kind = "stat"
+label = "额度充足时的产出"
+big = "3"
+suffix = "×"
+line = "上限是你的额度，不是你的团队。"
+foot = "APM 自己仓库每天合并的 PR 数：额度紧张时约 25 个，额度充足时约 70 个。已取整。"
+
+[[locales.zh-CN.slides]]
+kind = "image"
+label = "多条产线，同时开工。"
+big = ""
 image = "board-agents-live.png"
-caption = "Agents：每条需求走到哪一步"
-[[locales.zh-CN.shots]]
-image = "board-reviews-light.png"
-caption = "For you：等你拍板的事"
-[[locales.zh-CN.shots]]
-image = "board-tasks-light.png"
-caption = "Tasks：按状态看需求"
-[[locales.zh-CN.shots]]
-image = "board-stats-light.png"
-caption = "Stats：交付与成本"
+alt = "APM 看板：每条需求沿泳道经过规划、实现、评审、验证、审批和合入"
+line = "你订阅的每个 Agent，都全天候忙碌。"
+foot = "Claude Code · Codex · CodeBuddy · Antigravity · OpenCode · Muse · 自定义 CLI"
+
+[[locales.zh-CN.slides]]
+kind = "cta"
+label = "APM，Agent 时代的 TPM。"
+big = "现已发布。"
+line = "一个人带一支 AI 研发团队。"
+foot = "需要 Paseo、Node.js 22.6+、Git、GitHub CLI 和一个 Agent CLI。"
