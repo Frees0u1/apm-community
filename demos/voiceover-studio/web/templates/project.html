@@ -11,6 +11,26 @@
       </div>
       <div class="pauses-result" hidden></div>
     </div>
+    <div class="review" data-audio="/projects/{{$.ID}}/recordings/{{.ID}}/master.wav" data-edl="/projects/{{$.ID}}/recordings/{{.ID}}/edl.json" data-decision="/projects/{{$.ID}}/recordings/{{.ID}}/edl/decision" data-cut="/projects/{{$.ID}}/recordings/{{.ID}}/edl/cut">
+      <div class="row">
+        <button type="button" class="review-open">Review</button>
+        <button type="button" class="review-cut">Cut selection</button>
+        <span class="review-status muted" role="status"></span>
+      </div>
+      <div class="review-body" hidden>
+        <p class="review-hint muted" hidden>No pauses found yet. Select Find pauses first.</p>
+        <ul class="review-legend" aria-label="Segment colors">
+          <li><span class="review-swatch review-kind-cut"></span>Cut</li>
+          <li><span class="review-swatch review-kind-shorten"></span>Shortened pause</li>
+          <li><span class="review-swatch review-kind-suggestion"></span>Suggestion</li>
+          <li><span class="review-swatch review-kind-rejected"></span>Rejected</li>
+          <li><span class="review-swatch review-kind-manual"></span>Manual cut</li>
+        </ul>
+        <div class="review-wave"></div>
+        <p class="review-empty muted" hidden>The EDL has no segments.</p>
+        <ul class="review-list"></ul>
+      </div>
+    </div>
     <div class="render">
       <div class="row">
         <button type="button" class="render-btn" hx-post="/projects/{{$.ID}}/recordings/{{.ID}}/render" hx-target="#render-out-{{.ID}}" hx-swap="innerHTML" hx-disabled-elt="this" hx-indicator="#render-busy-{{.ID}}">Render</button>
@@ -64,6 +84,9 @@
   <script src="/static/recorder.js" defer></script>
   <script src="/static/pauses.js" defer></script>
   <script src="/static/render.js" defer></script>
+  <script src="/static/vendor/wavesurfer/wavesurfer.min.js" defer></script>
+  <script src="/static/vendor/wavesurfer/regions.min.js" defer></script>
+  <script src="/static/review.js" defer></script>
 </head>
 <body>
   <main class="wide">

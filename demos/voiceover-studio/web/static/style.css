@@ -102,6 +102,24 @@ button:disabled { opacity: 0.5; cursor: default; }
 .pauses-result p { margin: 0 0 0.4rem; }
 .pauses-list { margin: 0; padding-left: 1.25rem; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
 
+.review { flex-basis: 100%; }
+.review-body { margin-top: 0.5rem; }
+.review-wave { min-height: 96px; border: 1px solid #ccc; border-radius: 6px; background: #fafafa; }
+.review-hint { margin: 0.4rem 0; }
+.review-status[data-state="error"] { color: #b00020; }
+.review-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; list-style: none; margin: 0.5rem 0; padding: 0; font-size: 0.85rem; }
+.review-swatch { display: inline-block; width: 0.9em; height: 0.9em; margin-right: 0.3em; vertical-align: -0.1em; border-radius: 2px; border: 1px solid rgba(0, 0, 0, 0.35); background: var(--kind); }
+.review-kind-cut { --kind: rgba(220, 38, 38, 0.35); }
+.review-kind-shorten { --kind: rgba(234, 138, 0, 0.4); }
+.review-kind-suggestion { --kind: rgba(124, 58, 237, 0.3); }
+.review-kind-rejected { --kind: rgba(107, 114, 128, 0.3); }
+.review-kind-manual { --kind: rgba(5, 150, 105, 0.4); }
+.review-list { list-style: none; margin: 0; padding: 0; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.review-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.25rem 0; border-top: 1px solid #eee; }
+.review-list .review-text { flex: 1 1 14rem; }
+.review-list li[data-decision="accepted"] .review-accept,
+.review-list li[data-decision="rejected"] .review-reject { font-weight: 700; }
+
 .render { flex-basis: 100%; }
 .render-busy { visibility: hidden; }
 .render-busy.htmx-request { visibility: visible; }
