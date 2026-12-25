@@ -264,6 +264,31 @@ func TestDetectLeavesSourceUnchanged(t *testing.T) {
 	}
 }
 
+// A relative data folder with a colon in its name must not read as a protocol name.
+func TestDetectColonInRelativePath(t *testing.T) {
+	ffmpeg, ffprobe := tools(t)
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "takes:2026"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeSample(t, ffmpeg, filepath.Join(root, "takes:2026", "master.wav"), 4, [][2]float64{{0, 1}, {3, 4}})
+	old, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(root); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(old)
+	e, err := Detect(context.Background(), ffmpeg, ffprobe, "takes:2026/master.wav", testSettings, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(e.Segments) != 1 {
+		t.Errorf("segments = %+v", e.Segments)
+	}
+}
+
 func TestDetectErrors(t *testing.T) {
 	ffmpeg, ffprobe := tools(t)
 	dir := t.TempDir()

@@ -333,9 +333,7 @@ func TestPausesDetectorPanic(t *testing.T) {
 		return st.State == stateError
 	})
 	// The slot is free again.
-	if len(e.srv.jobs.slot) != 0 {
-		wait(t, "slot release", func() bool { return len(e.srv.jobs.slot) == 0 })
-	}
+	wait(t, "slot release", func() bool { return len(e.srv.jobs.slot) == 0 })
 }
 
 func TestPausesRefusals(t *testing.T) {
