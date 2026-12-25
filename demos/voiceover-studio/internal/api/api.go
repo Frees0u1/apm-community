@@ -25,8 +25,10 @@ const (
 	maxUpload = 100 << 20
 	// maxScript limits the size of a script.
 	maxScript = 1 << 20
-	// maxForm limits the body of the small forms.
-	maxForm = maxScript + 4096
+	// maxForm limits the body of the small forms. A form encodes each byte of
+	// a script as up to 3 bytes ("%XX"), so the limit holds 3*maxScript. The
+	// handlers still check len(script) > maxScript after they parse the form.
+	maxForm = 3*maxScript + 4096
 )
 
 // allowed maps an accepted MIME type to the file extension of the original.

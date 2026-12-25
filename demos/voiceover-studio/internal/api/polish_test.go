@@ -90,8 +90,39 @@ func TestPolishAccept(t *testing.T) {
 		t.Errorf("stored script = %q", got)
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, `hx-swap-oob="true"`) || !strings.Contains(body, "Polished text.") {
-		t.Errorf("editor swap missing: %s", body)
+	if !strings.Contains(body, "data-polish-accepted") || !strings.Contains(body, "Polished text.") {
+		t.Errorf("accepted text missing: %s", body)
+	}
+	// The editor element must stay: the teleprompter listens on it.
+	if strings.Contains(body, "hx-swap-oob") || strings.Contains(body, `id="script"`) {
+		t.Errorf("reply replaces the editor element: %s", body)
+	}
+}
+
+// A script of maxScript bytes of non-ASCII text is about 3*maxScript bytes
+// after form encoding. Accept must take it, as Validate takes it.
+func TestPolishAcceptLargeEncodedScript(t *testing.T) {
+	e, id := polishEnv(t, &provider.FakeLLM{}, "Original text.")
+	big := strings.Repeat("é", maxScript/2)
+	rec := e.postForm("/projects/"+id+"/polish/accept", url.Values{"script": {big}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if got := storedScript(t, e, id); got != big {
+		t.Errorf("stored script has %d bytes", len(got))
+	}
+}
+
+func TestStaticPolishJSKeepsEditor(t *testing.T) {
+	e := newEnv(t)
+	rec := e.get("/static/polish.js")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	for _, want := range []string{`"input"`, "data-polish-accepted", "editor.value"} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("polish.js misses %q", want)
+		}
 	}
 }
 

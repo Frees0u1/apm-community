@@ -26,7 +26,7 @@
   <button type="submit">Accept</button>
   <button type="button" data-polish-reject>Reject</button>
 </form>{{end}}
-{{define "polish-accepted"}}<textarea id="script" name="script" rows="10" placeholder="Write your script here" hx-swap-oob="true">{{.Polished}}</textarea>
+{{define "polish-accepted"}}<textarea hidden data-polish-accepted>{{.Polished}}</textarea>
 <p class="muted" role="status">Polished script saved.</p>{{end}}
 <!doctype html>
 <html lang="en">
