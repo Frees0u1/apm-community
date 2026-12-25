@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"time"
 )
@@ -16,9 +17,19 @@ var ErrNotConfigured = errors.New("provider not configured")
 
 // Word is one recognized word with its time span in seconds.
 type Word struct {
-	Text  string
-	Start float64
-	End   float64
+	Text  string  `json:"text"`
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+}
+
+// LoadWords reads stored ASR output: a JSON array of objects with the keys
+// "text", "start" and "end" (seconds).
+func LoadWords(r io.Reader) ([]Word, error) {
+	var words []Word
+	if err := json.NewDecoder(r).Decode(&words); err != nil {
+		return nil, fmt.Errorf("asr words: %w", err)
+	}
+	return words, nil
 }
 
 // ASR turns audio into timed words.
@@ -115,10 +126,17 @@ func (noneLLM) Complete(context.Context, Request) (string, error) {
 }
 
 // FakeASR returns fixed output. It is for tests.
-type FakeASR struct{}
+type FakeASR struct {
+	// Words is the result of Transcribe. With a nil Words, Transcribe returns
+	// two fixed words.
+	Words []Word
+}
 
-// Transcribe returns two fixed words.
-func (FakeASR) Transcribe(context.Context, string) ([]Word, error) {
+// Transcribe returns Words, or two fixed words when Words is nil.
+func (f FakeASR) Transcribe(context.Context, string) ([]Word, error) {
+	if f.Words != nil {
+		return append([]Word(nil), f.Words...), nil
+	}
 	return []Word{{"hello", 0, 0.5}, {"world", 0.6, 1.0}}, nil
 }
 

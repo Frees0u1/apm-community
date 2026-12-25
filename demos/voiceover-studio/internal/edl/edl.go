@@ -23,6 +23,13 @@ const (
 	ReasonTrailingSilence = "trailing-silence"
 	ReasonPause           = "pause"
 	ReasonFillerCandidate = "filler-candidate"
+	// ReasonFiller is a known filler word (for example "um") that the speech
+	// recognizer found.
+	ReasonFiller = "filler"
+	// ReasonFalseStart is a run of words that belongs to no line of the script.
+	ReasonFalseStart = "false-start"
+	// ReasonRetake is an earlier reading of a script line that the speaker read again.
+	ReasonRetake = "retake"
 )
 
 // Segment is one edit on a part of the source recording. All times are
@@ -45,12 +52,19 @@ type Settings struct {
 	ThresholdDB float64 `json:"threshold_db"`
 }
 
+// MissingLine is a line of the script that the speaker did not read.
+type MissingLine struct {
+	Index int    `json:"index"` // zero-based line index in the saved script
+	Text  string `json:"text"`
+}
+
 // EDL is the edit decision list of one recording.
 type EDL struct {
-	Version  int       `json:"version"`
-	Source   float64   `json:"source_duration"` // seconds
-	Settings Settings  `json:"settings"`
-	Segments []Segment `json:"segments"` // in order of Start
+	Version      int           `json:"version"`
+	Source       float64       `json:"source_duration"` // seconds
+	Settings     Settings      `json:"settings"`
+	Segments     []Segment     `json:"segments"` // in order of Start
+	MissingLines []MissingLine `json:"missing_lines,omitempty"`
 }
 
 // ErrInvalid means an EDL fails Validate.
