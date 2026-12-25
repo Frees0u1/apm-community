@@ -1,0 +1,12 @@
+name: Task
+description: Research, refactoring, docs, tooling or a tracking issue
+type: Task
+labels: [Triage]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: Task
+      description: What to do and why. For a tracking issue, list children as "- [ ] #123".
+    validations:
+      required: true

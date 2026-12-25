@@ -1,0 +1,33 @@
+<p align="center">
+  <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+# APM Community
+
+Projects built with [APM](https://github.com/Frees0u1/apm), the program manager for AI coding agents. Each demo here was planned, coded, reviewed and verified by APM agents, and approved by a human maintainer.
+
+## Demos
+
+| Demo | Stack | What it shows |
+|---|---|---|
+| [APM homepage](demos/apm-homepage) | Python, Jinja2, static HTML/CSS | The APM website: a bilingual static site built from one content file |
+
+More demos follow. Each demo is one folder under [`demos/`](demos) with its own README.
+
+## Run a demo
+
+You need [uv](https://docs.astral.sh/uv/) for the Python demos.
+
+```sh
+uv sync --all-packages
+uv run pytest
+uv run apm-homepage        # writes demos/apm-homepage/dist/
+```
+
+## Contribute
+
+Read [Contributing](CONTRIBUTING.md) to add a demo. Agents read [AGENTS.md](AGENTS.md).
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,143 @@
+# All copy for the APM homepage. One table per locale under [locales].
+[site]
+name = "APM"
+default_locale = "en"
+repo_url = "https://github.com/Frees0u1/apm"
+paseo_url = "https://paseo.sh"
+community_url = "https://github.com/Frees0u1/apm-community"
+install = """npm install -g github:Frees0u1/apm
+cd your-repo
+apm-flow setup
+paseo plugin install git:Frees0u1/apm"""
+
+[locales.en]
+label = "English"
+lang = "en"
+title = "APM: the program manager for AI coding agents"
+description = "APM is an open-source orchestrator for AI coding agents. It moves GitHub issues through plan, code, test, review and verify. You approve what merges."
+nav_why = "Why APM"
+nav_flow = "How it works"
+nav_board = "Board"
+nav_start = "Quick start"
+tagline = "One person, one AI engineering team."
+lead = "APM takes issues from GitHub and moves them through a delivery line: plan, code, test, review and verify. You do three things: set priorities, answer questions and approve merges."
+cta_primary = "Get started"
+cta_secondary = "View on GitHub"
+why_title = "Why APM"
+flow_title = "From issue to merged code"
+flow_image = "readme-delivery-flow-en.png"
+flow_alt = "Delivery flow: queue, dispatch, implementation and tests, review and verification, maintainer approval, merge and cleanup"
+board_title = "One board for every repository"
+board_lead = "Progress, decisions and PRs of all your repositories in one place. It also works on a phone."
+start_title = "Quick start"
+start_lead = "You need Paseo, Node.js 22.6 or later, Git, the GitHub CLI with a signed-in account, and one AI coding agent CLI."
+start_after = "Open the APM board in Paseo, select your repository and turn on the engine. Move an issue to Ready, and an agent starts work."
+footer = "APM is open source under the MIT License. This page is a demo in APM Community, built with APM."
+
+[[locales.en.features]]
+title = "Use all of your subscriptions"
+body = "Many agents work at the same time. When one account reaches its quota, the work moves to another account."
+[[locales.en.features]]
+title = "Every change gets checked"
+body = "Local tests, an independent review, a verifier check and GitHub CI. Only the commit that you approve merges."
+[[locales.en.features]]
+title = "GitHub stays the record"
+body = "Issue states, reviews and approvals are labels and comments in GitHub. Your team needs no new tool."
+[[locales.en.features]]
+title = "Use the agents you have"
+body = "Claude Code, Codex, CodeBuddy Code, Antigravity CLI, OpenCode, Muse and custom CLIs."
+[[locales.en.features]]
+title = "Least access per role"
+body = "Each role gets only the access it needs. APM blocks a push to main and a merge by an agent."
+[[locales.en.features]]
+title = "A supervisor watches the work"
+body = "It reports progress, gives advice, and can answer routine requests for you."
+
+[[locales.en.steps]]
+title = "Dispatch"
+body = "Move an issue to Ready. The engine selects it by priority and dependencies and starts an agent."
+[[locales.en.steps]]
+title = "Build and review"
+body = "The agent writes code and runs tests in its own Git worktree, then opens a PR. Other agents review and verify it."
+[[locales.en.steps]]
+title = "Merge"
+body = "You approve on the board. The engine merges the PR, closes the issue and cleans up."
+
+[[locales.en.shots]]
+image = "board-agents-live.png"
+caption = "Agents: where each issue is"
+[[locales.en.shots]]
+image = "board-reviews-light.png"
+caption = "For you: what waits for you"
+[[locales.en.shots]]
+image = "board-tasks-light.png"
+caption = "Tasks: issues by state"
+[[locales.en.shots]]
+image = "board-stats-light.png"
+caption = "Stats: delivery and cost"
+
+[locales.zh-CN]
+label = "简体中文"
+lang = "zh-CN"
+title = "APM：AI 编程智能体的项目经理"
+description = "APM 是开源的多智能体研发编排工具：自动从 GitHub 领需求，规划、开发、自测、评审、验证，最后由你拍板合入。"
+nav_why = "为什么用"
+nav_flow = "工作方式"
+nav_board = "看板"
+nav_start = "快速开始"
+tagline = "一个人带一支 AI 研发团队。"
+lead = "APM 把 Claude Code、Codex 等 AI 编程智能体组织成一条流水线：领需求、写代码、自测、互相评审、验证。你只做三件事：排优先级、回答问题、批准合入。"
+cta_primary = "开始使用"
+cta_secondary = "GitHub 仓库"
+why_title = "为什么用 APM"
+flow_title = "一条需求怎么变成合入的代码"
+flow_image = "readme-delivery-flow-zh-CN.png"
+flow_alt = "交付流程：需求入队、监工派工、实现与测试、评审与验证、维护者审批、合入与善后"
+board_title = "所有仓库，一个看板"
+board_lead = "进展、待办决策和待评审 PR 都在一个看板里，手机上也能处理。"
+start_title = "快速开始"
+start_lead = "需要 Paseo、Node.js 22.6 及以上、Git、已登录的 GitHub CLI，以及一个 AI 编程智能体 CLI。"
+start_after = "在 Paseo 里打开 APM 看板，选择仓库并开启引擎。把 Issue 放进 Ready，智能体就会开工。"
+footer = "APM 以 MIT 协议开源。本页是 APM Community 中的一个 demo，由 APM 开发。"
+
+[[locales.zh-CN.features]]
+title = "订阅不再闲着"
+body = "多个智能体同时开工，一个账号的额度用完，工作自动交给另一个。"
+[[locales.zh-CN.features]]
+title = "质量有人把关"
+body = "自测、独立评审、验证和 GitHub CI。只有你批准的那个提交才会合入。"
+[[locales.zh-CN.features]]
+title = "一切留在 GitHub"
+body = "需求状态、评审意见、审批记录都是 GitHub 上的标签和评论，不需要新系统。"
+[[locales.zh-CN.features]]
+title = "不挑智能体"
+body = "支持 Claude Code、Codex、CodeBuddy Code、Antigravity CLI、OpenCode、Muse 和自定义 CLI。"
+[[locales.zh-CN.features]]
+title = "权限按角色收紧"
+body = "智能体只能做本角色该做的事，推主分支、自行合入一律拦截。"
+[[locales.zh-CN.features]]
+title = "有个副驾驶帮你盯着"
+body = "Supervisor 随时汇报进度、给出建议，也能替你处理日常审批。"
+
+[[locales.zh-CN.steps]]
+title = "派工"
+body = "把 Issue 放进 Ready，引擎按优先级和依赖挑选，并启动智能体。"
+[[locales.zh-CN.steps]]
+title = "开发与评审"
+body = "智能体在独立的 Git worktree 里写代码、跑测试、开 PR，再由其他智能体评审和验证。"
+[[locales.zh-CN.steps]]
+title = "合入"
+body = "你在看板上批准，引擎自动合入、关闭 Issue、清理现场。"
+
+[[locales.zh-CN.shots]]
+image = "board-agents-live.png"
+caption = "Agents：每条需求走到哪一步"
+[[locales.zh-CN.shots]]
+image = "board-reviews-light.png"
+caption = "For you：等你拍板的事"
+[[locales.zh-CN.shots]]
+image = "board-tasks-light.png"
+caption = "Tasks：按状态看需求"
+[[locales.zh-CN.shots]]
+image = "board-stats-light.png"
+caption = "Stats：交付与成本"

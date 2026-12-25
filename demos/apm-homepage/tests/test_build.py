@@ -1,0 +1,44 @@
+import re
+from pathlib import Path
+
+import pytest
+
+from apm_homepage.build import DEFAULT_CONTENT, build, load_content
+
+
+@pytest.fixture
+def site(tmp_path: Path) -> Path:
+    build(DEFAULT_CONTENT, tmp_path / "dist")
+    return tmp_path / "dist"
+
+
+def test_builds_one_page_per_locale(site: Path) -> None:
+    assert (site / "index.html").is_file()
+    assert (site / "zh-CN" / "index.html").is_file()
+
+
+def test_pages_link_assets_that_exist(site: Path) -> None:
+    for page in (site / "index.html", site / "zh-CN" / "index.html"):
+        html = page.read_text(encoding="utf-8")
+        for ref in re.findall(r'(?:src|href)="((?:\.\./)*static/[^"]+)"', html):
+            assert (page.parent / ref).resolve().is_file(), f"{page}: missing {ref}"
+
+
+def test_language_switch_and_lang_attribute(site: Path) -> None:
+    en = (site / "index.html").read_text(encoding="utf-8")
+    zh = (site / "zh-CN" / "index.html").read_text(encoding="utf-8")
+    assert '<html lang="en">' in en and 'href="zh-CN/index.html"' in en
+    assert '<html lang="zh-CN">' in zh and 'href="../index.html"' in zh
+
+
+def test_every_locale_has_the_same_keys() -> None:
+    locales = load_content(DEFAULT_CONTENT)["locales"]
+    keys = [set(loc) for loc in locales.values()]
+    assert all(k == keys[0] for k in keys)
+
+
+def test_unknown_default_locale_is_rejected(tmp_path: Path) -> None:
+    bad = tmp_path / "site.toml"
+    bad.write_text('[site]\ndefault_locale = "fr"\n[locales.en]\nlabel = "English"\n')
+    with pytest.raises(ValueError):
+        load_content(bad)

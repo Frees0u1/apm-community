@@ -1,0 +1,21 @@
+# Workspace root. Each demo under demos/ is one workspace member with its own pyproject.toml.
+[tool.uv.workspace]
+members = ["demos/*"]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.pytest.ini_options]
+testpaths = ["demos"]
+addopts = ["--import-mode=importlib"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["demos/*/dist"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["apm_homepage"]

@@ -1,0 +1,33 @@
+<p align="center">
+  <a href="README.md">English</a> | <strong>简体中文</strong>
+</p>
+
+# APM Community
+
+用 [APM](https://github.com/Frees0u1/apm)（AI 编程智能体的项目经理）开发的项目合集。这里每个 demo 都由 APM 智能体完成规划、开发、评审和验证，再由维护者批准合入。
+
+## Demo 合集
+
+| Demo | 技术栈 | 内容 |
+|---|---|---|
+| [APM 官网首页](demos/apm-homepage) | Python、Jinja2、静态 HTML/CSS | APM 官网：由一份内容文件生成的中英双语静态站点 |
+
+更多 demo 陆续加入。每个 demo 是 [`demos/`](demos) 下的一个目录，自带 README。
+
+## 运行 demo
+
+Python demo 需要 [uv](https://docs.astral.sh/uv/)。
+
+```sh
+uv sync --all-packages
+uv run pytest
+uv run apm-homepage        # 输出到 demos/apm-homepage/dist/
+```
+
+## 参与贡献
+
+新增 demo 请看 [Contributing](CONTRIBUTING.md)。智能体读 [AGENTS.md](AGENTS.md)。
+
+## 许可
+
+[MIT](LICENSE)

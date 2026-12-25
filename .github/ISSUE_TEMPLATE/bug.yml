@@ -1,0 +1,17 @@
+name: Bug
+description: Something does not work as it should
+type: Bug
+labels: [Triage]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you saw, what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Logs, screenshots, versions, steps to reproduce.

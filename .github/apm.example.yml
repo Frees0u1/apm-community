@@ -1,0 +1,210 @@
+# APM workflow configuration shared by this repository: commit this file. Each developer layers their own choices
+# over it in .github/apm.yml, which is git-ignored (apm-flow init writes it). Reference: workflow/spec/config.md.
+
+# Only these GitHub logins give signals (approve, reject, feedback, unblock replies).
+# The first one is requested as reviewer on agent PRs and assigned to agent issues.
+maintainers: [Frees0u1]
+
+# human: agents write through the maintainer's own gh login (comments are told apart by markers and prefixes).
+# app: agents write as a GitHub App; see docs/bot-identity.md.
+identity: human
+# With identity: app, the App's slug (github.com/apps/<slug>); only <slug>[bot] is trusted besides maintainers.
+# appSlug: my-agent-app
+
+# Agents start every title, body and comment with [<agent>], e.g. [claude].
+agentPrefix: true
+
+# The supervisor writes its reports to the maintainer in this language (a BCP 47 tag such as en, zh-CN).
+report:
+  language: en
+
+# On a PR a maintainer opened (GitHub forbids self-approval), this exact comment after the newest commit approves it.
+approveCommand: /approve
+
+# Read by the verifier before every verdict; created by apm-flow init, maintained with apm-flow memory add.
+# Git-ignored, so it is local to the primary checkout and lessons need no PR (worktrees read that copy).
+verifierMemory: .github/apm/verifier-memory.md
+
+# The APM board in Paseo reads these per repository.
+board:
+  unblockTo: Ready          # where "Reply & unblock" moves a blocked card
+  verdictPattern: "verdict|review"  # newest PR comment matching this near its start = the verdict
+
+branchPrefix: agent/issue-
+worktreeDir: .worktrees
+# Optional repo-relative directories to clone from the primary checkout into new implementer worktrees with copy-on-write.
+# Each entry is a path string or { path, lockfiles: [...] }; empty by default.
+worktreeSeeds: []
+# How issue bodies declare dependencies; the engine skips issues whose dependencies are still open.
+dependsPattern: 'Depends on #(\d+)'
+# Native GitHub issue types; [] when the repository has none.
+issueTypes: [Bug, Feature, Task]
+# New request on the APM board: an agent drafts an issue from the maintainer's words, in the repository's issue
+# forms, and the board files it.
+intake:
+  state: Triage   # where new issues start: Triage (a maintainer looks first) or Backlog (agents may pick them up)
+  language: en    # BCP 47 tag such as en or zh-CN; empty means the language of the request
+  guidance: ""    # extra instructions for the drafting agent, e.g. "Name the screen or command affected."
+# Mirror state labels into GitHub's native issue Status field.
+nativeStatus: false
+
+commands:
+  # The full test command, for example npm test, go test ./... or mvn -B verify. The kit has no default: set it here.
+  # The implementer runs it in its worktree before each handover (with the typecheck and related tests before each
+  # push); every other agent reads the PR's check status instead. Empty means the implementer skips the full-test step
+  # with a warning line in the PR body, and apm-flow doctor warns.
+  test: uv run pytest
+  # Run once in a fresh checkout, e.g. npm ci: by a human, CI, or the implementer before its first local test run.
+  # No other agent runs it. Empty means nothing.
+  setup: uv sync --all-packages
+  # For a separate deploy flow; the engine's merge never runs it (workflow/spec/merge.md). Empty means none.
+  deploy: ""
+
+# Checks the implementer runs before each push; CI (.github/workflows/ci.yml) runs the same commands.
+checks:
+  lint: uv run ruff check .
+  format: uv run ruff format --check .
+
+# Design skills recommended for Design work: one primary that leads, and up to two secondary ones for a second
+# opinion or one aspect (motion, a platform). Recommendations, not requirements: the design agent uses those that are
+# installed for every participating provider; apm-flow doctor fails if a configured design skill is missing. The kit
+# recommends oil-ui. Each developer may choose their own in .github/apm.yml.
+designSkills:
+  primary: oil-ui
+  secondary: []
+
+# Writing skills by document language (a BCP 47 tag to a skill name): every role writes and revises repository
+# documents, the kit's skills and agent files, contribution documents, and GitHub issue, PR and comment text with
+# the skill for that text's language (en-US falls back to en). Every configured writing skill must be installed for
+# every participating provider; apm-flow doctor fails if one is missing. For English the kit recommends asd-ste100
+# (Simplified Technical English); install it as a user or repository skill for your provider, or choose your own.
+# Each developer may change or clear a language in their local profile (docSkills: {en: ""} turns English off).
+docSkills:
+  en: asd-ste100
+
+# Code self-review before handover (ponytail-review): when enabled, the implementer runs ponytail-review before
+# handover and records a Self-review entry in the PR body, and the verifier checks both the entry and the
+# ponytail-review skill-load evidence. apm-flow doctor fails if enabled and ponytail-review is missing on any
+# participating provider.
+selfReview:
+  enabled: true
+
+dispatch:
+  provider: claude
+  # Participating providers (ordered fallback list; [] means only dispatch.provider).
+  providers: []
+  # Optional per-role provider routing (single name or ordered quota-wall fallback list):
+  # roles: { planner: [claude, agy], implementer: [agy, claude], reviewer: [claude] }
+  roles: {}
+  # Permission mode for headless runs: accept-edits (default), auto, plan.
+  permissionMode: accept-edits
+  # Running agents allowed per role; implementer also bounds dispatch.backlog.maxPerRun.
+  capacity:
+    implementer: 5
+  # Backlog issues `apm-flow pool` may offer when Ready is empty
+  # (workflow/spec/states.md, section 1.1).
+  backlog:
+    enabled: true
+    quotaPercent: 70   # only while every quota window is below this; keep it under quota.pausePercent
+    maxPerRun: null    # null: up to dispatch.capacity.implementer
+    exclude: []        # label names kept out of the pick, e.g. [Area:Design]
+
+# Jobs `apm-flow schedule install` sets up (launchd on macOS, systemd user timers on Linux): report, audit.
+# Workers need no schedule: the engine in the APM board ticks every repository.
+schedule:
+  jobs: []
+  intervalMinutes: 10
+
+quota:
+  enabled: false
+  pausePercent: 90
+  # startWorkPercent: 75  # Optional earlier stop for starting new implementation work.
+  # Optional per-provider quota overrides (may also be edited directly with `apm-flow quota set`):
+  # providers: { claude: { pausePercent: 85 }, agy: { pausePercent: 90 } }
+
+# `apm-flow stats`: prices (USD per million tokens) for models its built-in Claude API list lacks, e.g. Codex or Gemini
+# models (a prefix such as gemini-4-neon covers gemini-4-neon-high).
+# stats:
+#   prices: { gpt-6.1-sol: { input: 1.25, output: 10, cacheRead: 0.125 } }
+
+# Round two of apm-polish-pr: independent reviewers in parallel, planned by `apm-flow review plan`.
+# providers: who reviews, round-robin in this order ([] = dispatch.provider, then every provider configured below).
+# domains: [{name, paths: [globs], focus}] replaces the built-in frontend/backend/docs split.
+# criticalPaths: globs whose change needs at least one reviewer: a planner's plan that likely touches one of them
+# names one or more (maxReviewers at most).
+review:
+  providers: []
+  maxReviewers: 2
+  criticalPaths: ["workflow/lib/engine/**", "workflow/lib/permissions.mjs", "workflow/lib/rules.mjs", "shared/config-schema.mjs"]
+
+# Per-clone worker permission examples (optional). Choose the providers you run:
+#   apm-flow permissions init agy --example
+#   apm-flow permissions init claude --example
+#   apm-flow permissions init codex --example
+# Review the file each command prints. It lives outside the checkout.
+#
+# Overrides for the built-in provider adapters (agy, claude, codex). Placeholders: {prompt} {model} {cwd}.
+# An argument whose placeholder expands to an empty value is dropped.
+#
+# `command` lines below are an opt-in, at your own risk: headless agents act on issue and PR text, which anyone who
+# can comment can influence, and these flags turn off every permission check (claude) or the sandbox (codex). Use
+# them only on a machine and repository you trust, never with secrets the agent can reach. Without them, allow the
+# tools headless runs need in each provider's own settings (docs/headless-permissions.md).
+# Model tiers (suggested): name a few models once, then say per label (implementers) and per role (verifier,
+# reviewer, planner, setup) how much model a job needs; any value may also be a model id. `apm-flow model <issue|role>`
+# prints the model an agent starts with; an implementer revising a PR uses the issue's model. Built in for claude: these tiers, models {S: standard, M: [standard, deep], L: deep, Design: deep,
+# default: M}, efforts {M: medium, ...}, roles {verifier: standard}. Size picks the implementer model
+# list, efforts the depth: unsized work runs as M (default: M names that entry), and doctor warns when models.default
+# is deeper than M. Tiers are usually a personal choice: copy what you want into your local profile.
+providers: {}
+#  claude:
+#    tiers: {light: haiku, standard: sonnet, deep: opus}
+#    models: {S: standard, M: standard, Explore: standard, Design: deep, default: M}
+#    roles: {verifier: standard, reviewer: standard, planner: deep, setup: light}
+#    efforts: {light: low, standard: medium, deep: high, M: medium, default: medium}
+#    review: {skill: code-review, command: [claude, -p, "--model={model}", "--effort={effort}", "Review {base}...{head}, files {files}, focus {focus}"]}
+#    command: [claude, -p, "{prompt}", "--model={model}", "--effort={effort}", --dangerously-skip-permissions]
+#  agy:
+#    tiers: {light: gemini-4-carbon-low, standard: gemini-4-neon-medium, deep: gemini-4-neon-high}
+#    models: {S: [standard], M: [standard, deep], L: [gemini-4-neon-xhigh, deep], Explore: standard, Design: deep, default: M}
+#    roles: {verifier: standard, reviewer: standard, planner: deep, setup: light}
+#  codex:            # list a provider here to make it a reviewer too; tiers name the model ids your account offers
+#    tiers: {standard: <a model id>, deep: <a larger model id>}   # replace both with real model ids
+#    models: {S: standard, M: deep, default: M}
+#    command: [codex, exec, --dangerously-bypass-approvals-and-sandbox, -C, "{cwd}", "--model={model}", "{prompt}"]
+
+# Desktop notifications from the report job. Placeholders: {title} {message}.
+notify: []
+#  Pass title and message as arguments, never inside a script string: quotes in the text would break the command or run code.
+#  macOS: [osascript, -e, "on run argv", -e, "display notification (item -1 of argv) with title (item 1 of argv)", -e, "end run", "{title}", "{message}"]
+#  Linux: [notify-send, "{title}", "{message}"]
+
+labels:
+  - {name: Backlog, group: state, color: "cfd3d7", description: "OK to schedule; maintainer- or agent-filed"}
+  - {name: Triage, group: state, color: "F9D0C4", description: "A maintainer must decide first"}
+  - {name: Ready, group: state, color: "0E8A16", description: "Ready for an agent to pick up"}
+  - {name: Working, group: state, color: "FBCA04", description: "An agent is working on it"}
+  - {name: PendingDesign, group: state, color: "C5DEF5", description: "Design draft on a draft PR; convert to Ready for review to accept"}
+  - {name: PendingReview, group: state, color: "1D76DB", description: "PR waits for approval, or a merged change is being verified"}
+  - {name: Blocked, group: state, color: "B60205", description: "Waiting on a maintainer; see the blocker comment"}
+  - {name: "Priority:P0", group: priority, color: "B60205", description: "Broken or losing data"}
+  - {name: "Priority:P1", group: priority, color: "D93F0B", description: "Clear pain"}
+  - {name: "Priority:P2", group: priority, color: "C5DEF5", description: "Nice to have"}
+  - {name: "Priority:P3", group: priority, color: "BFD4F2", description: "Low priority"}
+  - {name: "Size:S", group: size, color: "EDEDED", description: "About an hour"}
+  - {name: "Size:M", group: size, color: "BFBFBF", description: "One to three hours"}
+  - {name: "Size:L", group: size, color: "CD7BDE", description: "Larger; split it first"}
+  - {name: Explore, group: mode, color: "C2E0C6", description: "Delivers a research report"}
+  - {name: Design, group: mode, color: "7057FF", description: "Design draft first, on a draft PR"}
+  - {name: Manual, group: mode, color: "5319E7", description: "Maintainer-managed lifecycle; APM engine starts no workers"}
+  - {name: Epic, group: mode, color: "3E4B9E", description: "Tracker above split items; the engine starts no workers on it"}
+  # The verifier's verdict on a PR's current head, set by the workflow from its report; drop both to turn it off.
+  - {name: "Verdict:Pass", group: verdict, color: "0E8A16", description: "The verifier passed the PR's current head"}
+  - {name: "Verdict:Fail", group: verdict, color: "B60205", description: "The verifier failed the PR's current head; revise"}
+# The repository's own labels: group area or custom (any number; the kit never reads them). Do not reuse a kit
+# group's key (Priority:, Size:, Source:) here. Existing labels can be renamed into the list with aliases.
+# See workflow/spec/labels.md in the kit.
+#  - {name: "Area:Billing", group: area, color: "1D76DB"}
+#  - {name: "Area:影视", group: area, color: "1D76DB"}
+#  - {name: "Platform:iOS", group: custom, color: "C5DEF5"}
+#  - {name: "Priority:P1", group: priority, color: "D93F0B", aliases: [high-priority]}   # renames an old label

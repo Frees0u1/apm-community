@@ -1,0 +1,17 @@
+name: Feature
+description: A new capability or an improvement
+type: Feature
+labels: [Triage]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What you want
+      description: Who needs it and what changes for them.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: How we can tell it works.

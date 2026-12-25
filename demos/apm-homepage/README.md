@@ -1,0 +1,21 @@
+# APM homepage
+
+The homepage of [APM](https://github.com/Frees0u1/apm), built as a static site with Python and Jinja2.
+
+- All copy is in `content/site.toml`, one table per locale (English and Simplified Chinese).
+- `src/apm_homepage/build.py` renders `dist/index.html` and `dist/<locale>/index.html`, and copies `static/`.
+
+## Run
+
+```sh
+uv sync                                  # from the repository root
+uv run apm-homepage                      # writes demos/apm-homepage/dist/
+python3 -m http.server -d demos/apm-homepage/dist 8000
+```
+
+## Check
+
+```sh
+uv run ruff check . && uv run ruff format --check .
+uv run pytest
+```
