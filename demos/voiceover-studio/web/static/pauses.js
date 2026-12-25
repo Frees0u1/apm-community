@@ -25,6 +25,21 @@
       sum.segments + " segments, " + removed + " s removed. Duration " +
       fmt(sum.source_seconds) + " before, " + fmt(sum.output_seconds) + " after. " +
       sum.suggestions + " filler suggestions (not applied)."));
+    if (sum.by_reason) {
+      var parts = Object.keys(sum.by_reason).sort().map(function (r) {
+        return r + ": " + sum.by_reason[r];
+      });
+      if (parts.length) box.appendChild(el("p", "By reason: " + parts.join(", ") + "."));
+    }
+    if (sum.missing_lines && sum.missing_lines.length) {
+      box.appendChild(el("p", sum.missing_lines.length + " script lines not read:"));
+      var missing = el("ul", undefined, "pauses-list");
+      sum.missing_lines.forEach(function (m) {
+        missing.appendChild(el("li", "Line " + (m.index + 1) + ": " + m.text));
+      });
+      box.appendChild(missing);
+    }
+    if (sum.asr_error) box.appendChild(el("p", sum.asr_error, "pauses-asr-error"));
     if (sum.items && sum.items.length) {
       var list = el("ul", undefined, "pauses-list");
       sum.items.forEach(function (s) {

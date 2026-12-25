@@ -31,9 +31,6 @@ func run() error {
 	}
 	// The providers are built now so that a bad name stops the start.
 	// The LLM provider makes no network call until the first request.
-	if _, err := provider.NewASR(cfg.ASR.Provider); err != nil {
-		return err
-	}
 	llm, err := provider.NewLLM(provider.LLMOptions{
 		Name:    cfg.LLM.Provider,
 		BaseURL: cfg.LLM.BaseURL,
@@ -60,7 +57,19 @@ func run() error {
 		log.Printf("warning: ffprobe not found on PATH; pause detection is off")
 		ffprobe = ""
 	}
-	srv, err := api.New(web.FS, cfg.ASR.Provider, cfg.LLM.Provider, llm, st, ffmpeg, ffprobe, edl.Settings{
+	// NewASR starts no subprocess. A bad name or a missing model stops the start.
+	asr, err := provider.NewASR(provider.ASROptions{
+		Name:     cfg.ASR.Provider,
+		Binary:   cfg.ASR.Binary,
+		Model:    cfg.ASR.Model,
+		Language: cfg.ASR.Language,
+		Prompt:   cfg.ASR.Prompt,
+		FFmpeg:   ffmpeg,
+	})
+	if err != nil {
+		return err
+	}
+	srv, err := api.New(web.FS, cfg.ASR.Provider, asr, cfg.LLM.Provider, llm, st, ffmpeg, ffprobe, edl.Settings{
 		MinPauseMS:  cfg.Pauses.MinPauseMS,
 		KeepPauseMS: cfg.Pauses.KeepPauseMS,
 		ThresholdDB: cfg.Pauses.ThresholdDB,
