@@ -42,3 +42,14 @@ def test_unknown_default_locale_is_rejected(tmp_path: Path) -> None:
     bad.write_text('[site]\ndefault_locale = "fr"\n[locales.en]\nlabel = "English"\n')
     with pytest.raises(ValueError):
         load_content(bad)
+
+
+def test_every_locale_has_the_same_slides() -> None:
+    locales = load_content(DEFAULT_CONTENT)["locales"]
+    kinds = [[s["kind"] for s in loc["slides"]] for loc in locales.values()]
+    assert all(k == kinds[0] for k in kinds)
+    assert kinds[0][0] == "hero" and kinds[0][-1] == "cta"
+    for loc in locales.values():
+        for slide in loc["slides"]:
+            assert slide["label"] and slide["line"] and slide["foot"]
+            assert slide["big"] or slide["kind"] == "image"

@@ -10,65 +10,35 @@
 </head>
 <body>
   <header class="nav">
-    <a class="brand" href="{{ root }}{{ 'index.html' if locale == site.default_locale else locale ~ '/index.html' }}">
-      <img src="{{ root }}static/img/apm-icon-light.svg" alt="" width="28" height="28">{{ site.name }}
-    </a>
+    <a class="brand" href="#top"><img src="{{ root }}static/img/apm-icon-light.svg" alt="" width="28" height="28">{{ site.name }}</a>
     <nav>
-      <a href="#why">{{ t.nav_why }}</a>
-      <a href="#flow">{{ t.nav_flow }}</a>
-      <a href="#board">{{ t.nav_board }}</a>
-      <a href="#start">{{ t.nav_start }}</a>
       {% for s in switch if s.code != locale %}
-      <a class="lang" href="{{ root }}{{ s.path }}" hreflang="{{ s.code }}">{{ s.label }}</a>
+      <a href="{{ root }}{{ s.path }}" hreflang="{{ s.code }}">{{ s.label }}</a>
       {% endfor %}
+      <a href="{{ site.repo_url }}">{{ t.github }}</a>
     </nav>
   </header>
 
-  <main>
-    <section class="hero">
-      <h1>{{ t.tagline }}</h1>
-      <p class="lead">{{ t.lead }}</p>
-      <p class="cta">
-        <a class="button primary" href="#start">{{ t.cta_primary }}</a>
-        <a class="button" href="{{ site.repo_url }}">{{ t.cta_secondary }}</a>
-      </p>
-    </section>
-
-    <section id="why">
-      <h2>{{ t.why_title }}</h2>
-      <ul class="grid">
-        {% for f in t.features %}
-        <li class="card"><h3>{{ f.title }}</h3><p>{{ f.body }}</p></li>
-        {% endfor %}
-      </ul>
-    </section>
-
-    <section id="flow">
-      <h2>{{ t.flow_title }}</h2>
-      <img class="wide" src="{{ root }}static/img/{{ t.flow_image }}" alt="{{ t.flow_alt }}" loading="lazy">
-      <ol class="steps">
-        {% for s in t.steps %}
-        <li><h3>{{ s.title }}</h3><p>{{ s.body }}</p></li>
-        {% endfor %}
-      </ol>
-    </section>
-
-    <section id="board">
-      <h2>{{ t.board_title }}</h2>
-      <p>{{ t.board_lead }}</p>
-      <div class="shots">
-        {% for s in t.shots %}
-        <figure><img src="{{ root }}static/img/{{ s.image }}" alt="{{ s.caption }}" loading="lazy"><figcaption>{{ s.caption }}</figcaption></figure>
-        {% endfor %}
+  <main id="top">
+    {% for s in t.slides %}
+    <section class="slide {{ s.kind }}" id="{{ 'start' if s.kind == 'cta' else 's' ~ loop.index }}">
+      <div class="body">
+        <p class="label">{{ s.label }}</p>
+        {% if s.kind == 'image' %}
+        <img class="shot" src="{{ root }}static/img/{{ s.image }}" alt="{{ s.alt }}" loading="lazy">
+        {% else %}
+        <p class="big{{ ' word' if s.big|length > 4 else '' }}"><span class="grad">{{ s.big }}{{ s.suffix | default('') }}</span></p>
+        {% endif %}
+        <p class="line">{{ s.line }}</p>
+        {% if s.kind == 'hero' %}
+        <p class="cta"><a class="button primary" href="#start">{{ t.get_started }}</a><a class="button" href="{{ site.repo_url }}">{{ t.github }}</a></p>
+        {% elif s.kind == 'cta' %}
+        <pre><code>{{ site.install }}</code></pre>
+        {% endif %}
       </div>
+      <p class="foot">{{ s.foot }}</p>
     </section>
-
-    <section id="start">
-      <h2>{{ t.start_title }}</h2>
-      <p>{{ t.start_lead }}</p>
-      <pre><code>{{ site.install }}</code></pre>
-      <p>{{ t.start_after }}</p>
-    </section>
+    {% endfor %}
   </main>
 
   <footer>
