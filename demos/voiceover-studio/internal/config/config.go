@@ -48,6 +48,14 @@ type Pauses struct {
 	ThresholdDB float64 `toml:"threshold_db"`
 }
 
+// Render holds the settings of the render.
+type Render struct {
+	// CrossfadeMS is the length of the crossfade at each cut. It is 10 to 30.
+	CrossfadeMS int `toml:"crossfade_ms"`
+	// TargetLUFS is the loudness target of the result, from -70 to -5.
+	TargetLUFS float64 `toml:"target_lufs"`
+}
+
 // Config holds all settings.
 type Config struct {
 	Addr    string   `toml:"addr"`
@@ -55,6 +63,7 @@ type Config struct {
 	ASR     Provider `toml:"asr"`
 	LLM     LLM      `toml:"llm"`
 	Pauses  Pauses   `toml:"pauses"`
+	Render  Render   `toml:"render"`
 }
 
 // Environment variable names. All carry the prefix VOICEOVER_STUDIO_.
@@ -69,6 +78,9 @@ const (
 	EnvMinPauseMS  = "VOICEOVER_STUDIO_PAUSES_MIN_PAUSE_MS"
 	EnvKeepPauseMS = "VOICEOVER_STUDIO_PAUSES_KEEP_PAUSE_MS"
 	EnvThresholdDB = "VOICEOVER_STUDIO_PAUSES_THRESHOLD_DB"
+
+	EnvCrossfadeMS = "VOICEOVER_STUDIO_RENDER_CROSSFADE_MS"
+	EnvTargetLUFS  = "VOICEOVER_STUDIO_RENDER_TARGET_LUFS"
 )
 
 // Load decodes defaults (TOML text), then the file at localPath if it exists,
@@ -127,7 +139,38 @@ func Load(defaults []byte, localPath string, getenv func(string) string) (Config
 	if err := c.Pauses.validate(); err != nil {
 		return Config{}, err
 	}
+	if err := overrideInt(&c.Render.CrossfadeMS, EnvCrossfadeMS, getenv(EnvCrossfadeMS)); err != nil {
+		return Config{}, err
+	}
+	if v := getenv(EnvTargetLUFS); v != "" {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return Config{}, fmt.Errorf("%s: %q is not a number", EnvTargetLUFS, v)
+		}
+		c.Render.TargetLUFS = f
+	}
+	if err := c.Render.validate(); err != nil {
+		return Config{}, err
+	}
 	return c, nil
+}
+
+// Limits of the render settings.
+const (
+	MinCrossfadeMS = 10
+	MaxCrossfadeMS = 30
+	MinTargetLUFS  = -70
+	MaxTargetLUFS  = -5
+)
+
+func (r Render) validate() error {
+	if r.CrossfadeMS < MinCrossfadeMS || r.CrossfadeMS > MaxCrossfadeMS {
+		return fmt.Errorf("render.crossfade_ms must be between %d and %d, got %d", MinCrossfadeMS, MaxCrossfadeMS, r.CrossfadeMS)
+	}
+	if !(r.TargetLUFS >= MinTargetLUFS && r.TargetLUFS <= MaxTargetLUFS) {
+		return fmt.Errorf("render.target_lufs must be between %d and %d, got %g", MinTargetLUFS, MaxTargetLUFS, r.TargetLUFS)
+	}
+	return nil
 }
 
 func (p Pauses) validate() error {

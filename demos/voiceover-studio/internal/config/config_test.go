@@ -13,6 +13,8 @@ import (
 
 var defaultPauses = Pauses{MinPauseMS: 700, KeepPauseMS: 300, ThresholdDB: -40}
 
+var defaultRender = Render{CrossfadeMS: 20, TargetLUFS: -16}
+
 const defaults = `addr = "127.0.0.1:1"
 data_dir = "d"
 [asr]
@@ -28,6 +30,9 @@ polish = "p-default"
 min_pause_ms = 700
 keep_pause_ms = 300
 threshold_db = -40
+[render]
+crossfade_ms = 20
+target_lufs = -16
 `
 
 func writeLocal(t *testing.T, body string) string {
@@ -69,10 +74,10 @@ polish = "p-local"
 		env   map[string]string
 		want  Config
 	}{
-		{"defaults only", "", nil, Config{"127.0.0.1:1", "d", Provider{"none"}, llm("none", "http://127.0.0.1:1/v1", "m-default", "10s", "p-default"), defaultPauses}},
-		{"local over defaults", local, nil, Config{"127.0.0.1:2", "d", Provider{"fake"}, llm("none", "http://127.0.0.1:2/v1", "m-local", "20s", "p-local"), defaultPauses}},
-		{"env over local", local, env, Config{"127.0.0.1:3", "e", Provider{"env-asr"}, llm("fake", "http://127.0.0.1:3/v1", "m-env", "30s", "p-local"), defaultPauses}},
-		{"env over defaults", "", env, Config{"127.0.0.1:3", "e", Provider{"env-asr"}, llm("fake", "http://127.0.0.1:3/v1", "m-env", "30s", "p-default"), defaultPauses}},
+		{"defaults only", "", nil, Config{"127.0.0.1:1", "d", Provider{"none"}, llm("none", "http://127.0.0.1:1/v1", "m-default", "10s", "p-default"), defaultPauses, defaultRender}},
+		{"local over defaults", local, nil, Config{"127.0.0.1:2", "d", Provider{"fake"}, llm("none", "http://127.0.0.1:2/v1", "m-local", "20s", "p-local"), defaultPauses, defaultRender}},
+		{"env over local", local, env, Config{"127.0.0.1:3", "e", Provider{"env-asr"}, llm("fake", "http://127.0.0.1:3/v1", "m-env", "30s", "p-local"), defaultPauses, defaultRender}},
+		{"env over defaults", "", env, Config{"127.0.0.1:3", "e", Provider{"env-asr"}, llm("fake", "http://127.0.0.1:3/v1", "m-env", "30s", "p-default"), defaultPauses, defaultRender}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -232,7 +237,7 @@ func TestShippedDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Addr == "" || c.ASR.Provider != "none" || c.Pauses != defaultPauses {
+	if c.Addr == "" || c.ASR.Provider != "none" || c.Pauses != defaultPauses || c.Render != defaultRender {
 		t.Errorf("got %+v", c)
 	}
 	if c.LLM.Provider != "openai_compatible" || c.LLM.BaseURL != "http://127.0.0.1:11434/v1" {
