@@ -52,4 +52,20 @@ def test_every_locale_has_the_same_slides() -> None:
     for loc in locales.values():
         for slide in loc["slides"]:
             assert slide["label"] and slide["line"] and slide["foot"]
-            assert slide["big"] or slide["kind"] == "image"
+            assert slide["big"] or slide["kind"] in ("image", "features")
+
+
+def test_hero_lists_providers_and_pages_show_contact(site: Path) -> None:
+    content = load_content(DEFAULT_CONTENT)
+    for page in (site / "index.html", site / "zh-CN" / "index.html"):
+        html = page.read_text(encoding="utf-8")
+        for provider in content["site"]["providers"]:
+            assert provider["name"] in html
+        assert f'href="mailto:{content["site"]["contact_email"]}"' in html
+
+
+def test_features_slide_follows_the_hero() -> None:
+    for loc in load_content(DEFAULT_CONTENT)["locales"].values():
+        slides = loc["slides"]
+        assert slides[1]["kind"] == "features"
+        assert all(item["title"] and item["body"] for item in slides[1]["items"])

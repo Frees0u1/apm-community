@@ -8,5 +8,5 @@ These rules apply to every agent in this repository. Claude Code reads them thro
 - **Local tests belong to the implementer.** Before each push, run `uv run ruff check .`, `uv run ruff format --check .` and `uv run pytest`. The PR body names each command, its result and the head it ran on.
 - **Other roles run no tests.** They read GitHub CI with `gh pr checks <pr>`. No agent merges; the APM engine merges.
 - **Never push to `main`.** Never commit `dist/`, `.github/apm.yml` or the verifier memory.
-- **Public repository.** Write no personal names, local paths, hosts or addresses in anything you push or post.
+- **Public repository.** Write no personal names, local paths, hosts or addresses in anything you push or post. The one exception is the public contact email in `demos/apm-homepage/content/site.toml`.
 - Write GitHub text in English.

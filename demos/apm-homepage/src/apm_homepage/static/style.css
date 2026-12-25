@@ -125,3 +125,40 @@ footer a:hover { color: var(--ink); }
   .hero .poster { object-position: 30% 30%; }
   .hero .foot { margin-top: 3rem; }
 }
+
+/* Works-with tags under the hero buttons. */
+.works { display: flex; flex-direction: column; align-items: center; gap: .75rem; margin-top: 2.5rem; }
+.works-label { font-size: .8rem; letter-spacing: .12em; text-transform: uppercase; color: rgb(255 255 255 / .55); }
+.tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
+.tags li {
+  display: inline-flex; align-items: center; gap: .45rem; padding: .4rem .8rem; border-radius: 10px;
+  font-size: .9rem; font-weight: 600; color: #fff;
+  background: rgb(255 255 255 / .07); border: 1px solid rgb(255 255 255 / .14); backdrop-filter: blur(6px);
+}
+.tags img { width: 16px; height: 16px; }
+.tags .own { color: rgb(255 255 255 / .6); font-weight: 500; }
+
+/* Core features overview: the second screen. */
+.slide.features .body { width: 100%; max-width: 76rem; }
+.features h2.line { margin: .6rem 0 2.75rem; font-size: clamp(2rem, 5vw, 4rem); letter-spacing: -.03em; }
+ol.features {
+  list-style: none; margin: 0; padding: 0; width: 100%; counter-reset: f;
+  display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr);
+}
+@media (max-width: 960px) { ol.features { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 600px) { ol.features { grid-template-columns: 1fr; } }
+ol.features li {
+  counter-increment: f; text-align: left; padding: 1.5rem 1.5rem 1.6rem; border-radius: 18px;
+  background: #fff; border: 1px solid var(--line); box-shadow: 0 18px 40px -28px rgb(15 31 107 / .35);
+}
+ol.features li::before {
+  content: counter(f, decimal-leading-zero); display: block; margin-bottom: .9rem;
+  font: 700 .85rem/1 "JetBrains Mono", ui-monospace, monospace;
+  background-image: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+ol.features h3 { margin: 0 0 .4rem; font-size: 1.2rem; letter-spacing: -.01em; }
+ol.features p { color: var(--body); line-height: 1.5; }
+.slide.features .foot { position: static; margin-top: 2.5rem; }
+
+.contact { margin-top: 1.5rem; color: var(--body); font-size: 1rem; }
+.contact a, footer a[href^="mailto"] { color: var(--blue); }

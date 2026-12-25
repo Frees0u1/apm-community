@@ -1,6 +1,7 @@
 # All copy for the APM homepage. Keynote style, as in the APM promo video:
 # each slide is one small label, one huge word or number, one plain line and a small footnote.
-# kind: hero | stat | image | cta. Optional keys: suffix, image, alt, poster (a full-bleed background picture).
+# kind: hero | features | stat | image | cta. Optional keys: suffix, image, alt, poster (a full-bleed background
+# picture), items (the features list).
 
 [site]
 name = "APM"
@@ -9,6 +10,27 @@ repo_url = "https://github.com/Frees0u1/apm"
 paseo_url = "https://paseo.sh"
 community_url = "https://github.com/Frees0u1/apm-community"
 install = "npm install -g github:Frees0u1/apm"
+contact_email = "loskyer@gmail.com"
+
+# The agent CLIs shown as "works with" tags; icons are in static/img/vendors/.
+[[site.providers]]
+name = "Claude Code"
+icon = "claude"
+[[site.providers]]
+name = "Codex"
+icon = "codex"
+[[site.providers]]
+name = "Antigravity"
+icon = "agy"
+[[site.providers]]
+name = "CodeBuddy"
+icon = "codebuddy"
+[[site.providers]]
+name = "OpenCode"
+icon = "opencode"
+[[site.providers]]
+name = "Muse"
+icon = "muse"
 
 [locales.en]
 label = "English"
@@ -17,6 +39,9 @@ title = "APM: the TPM for the agent era"
 description = "APM runs your AI coding agents like a delivery line: plan, code, review, verify, merge. You approve one exact commit."
 get_started = "Get started"
 github = "GitHub"
+works_with = "Works with"
+own_cli = "your own CLI"
+contact = "Contact"
 footer = "Open source · MIT · Runs in Paseo · Built with APM"
 
 [[locales.en.slides]]
@@ -26,6 +51,21 @@ big = "APM"
 poster = "hero-factory.jpg"
 line = "The TPM for the agent era."
 foot = "It runs the line, so you don't have to."
+
+[[locales.en.slides]]
+kind = "features"
+label = "Core features"
+big = ""
+line = "From GitHub issue to merged PR."
+foot = "Each one below, in numbers."
+items = [
+  { title = "End to end", body = "An issue goes in. A merged PR comes out." },
+  { title = "Independent review", body = "The coder never grades its own work." },
+  { title = "You approve one commit", body = "Only the exact commit you approve merges." },
+  { title = "Every agent, one pool", body = "Six agent CLIs share the work. When one runs dry, the next picks up." },
+  { title = "Roles, not prompts", body = "Each agent gets only the permissions its role needs." },
+  { title = "Runs while you sleep", body = "A supervisor keeps work moving and wakes you only when it matters." },
+]
 
 [[locales.en.slides]]
 kind = "stat"
@@ -88,6 +128,9 @@ title = "APM：Agent 时代的 TPM"
 description = "APM 把 AI 编程智能体组织成一条交付产线：规划、开发、评审、验证、合入。你只批准一个确定的提交。"
 get_started = "开始使用"
 github = "GitHub"
+works_with = "支持"
+own_cli = "自定义 CLI"
+contact = "联系"
 footer = "开源 · MIT · 运行于 Paseo · 由 APM 开发"
 
 [[locales.zh-CN.slides]]
@@ -97,6 +140,21 @@ big = "APM"
 poster = "hero-factory.jpg"
 line = "Agent 时代的 TPM。"
 foot = "产线交给它，你不用再盯着。"
+
+[[locales.zh-CN.slides]]
+kind = "features"
+label = "核心功能"
+big = ""
+line = "从 GitHub issue 到合入的 PR。"
+foot = "下面逐条用数字说话。"
+items = [
+  { title = "端到端交付", body = "一条 issue 进去，一个合入的 PR 出来。" },
+  { title = "独立评审与验证", body = "写代码的从不给自己打分。" },
+  { title = "只合入你批准的提交", body = "合入的正是你批准的那一个 commit。" },
+  { title = "所有 Agent 一个工作池", body = "六个 Agent CLI 共享工作，一个额度用完，下一个接上。" },
+  { title = "按角色授权", body = "每个 Agent 只拿到它的角色需要的权限。" },
+  { title = "睡觉时也在跑", body = "Supervisor 持续推进工作，只在要紧时叫你。" },
+]
 
 [[locales.zh-CN.slides]]
 kind = "stat"

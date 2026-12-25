@@ -27,16 +27,35 @@
       {% endif %}
       <div class="body">
         <p class="label">{{ s.label }}</p>
-        {% if s.kind == 'image' %}
+        {% if s.kind == 'features' %}
+        <h2 class="line">{{ s.line }}</h2>
+        <ol class="features">
+          {% for f in s["items"] %}
+          <li><h3>{{ f.title }}</h3><p>{{ f.body }}</p></li>
+          {% endfor %}
+        </ol>
+        {% elif s.kind == 'image' %}
         <img class="shot" src="{{ root }}static/img/{{ s.image }}" alt="{{ s.alt }}" loading="lazy">
         {% else %}
         <p class="big{{ ' word' if s.big|length > 4 else '' }}"><span class="grad">{{ s.big }}{{ s.suffix | default('') }}</span></p>
         {% endif %}
+        {% if s.kind != 'features' %}
         <p class="line">{{ s.line }}</p>
+        {% endif %}
         {% if s.kind == 'hero' %}
         <p class="cta"><a class="button primary" href="#start">{{ t.get_started }}</a><a class="button" href="{{ site.repo_url }}">{{ t.github }}</a></p>
+        <div class="works">
+          <span class="works-label">{{ t.works_with }}</span>
+          <ul class="tags">
+            {% for v in site.providers %}
+            <li><img src="{{ root }}static/img/vendors/{{ v.icon }}.svg" alt="" width="16" height="16">{{ v.name }}</li>
+            {% endfor %}
+            <li class="own">+ {{ t.own_cli }}</li>
+          </ul>
+        </div>
         {% elif s.kind == 'cta' %}
         <pre><code>{{ site.install }}</code></pre>
+        <p class="contact">{{ t.contact }} · <a href="mailto:{{ site.contact_email }}">{{ site.contact_email }}</a></p>
         {% endif %}
       </div>
       <p class="foot">{{ s.foot }}</p>
@@ -46,7 +65,7 @@
 
   <footer>
     <p>{{ t.footer }}</p>
-    <p><a href="{{ site.repo_url }}">GitHub</a> · <a href="{{ site.community_url }}">APM Community</a> · <a href="{{ site.paseo_url }}">Paseo</a></p>
+    <p><a href="{{ site.repo_url }}">GitHub</a> · <a href="{{ site.community_url }}">APM Community</a> · <a href="{{ site.paseo_url }}">Paseo</a> · {{ t.contact }} <a href="mailto:{{ site.contact_email }}">{{ site.contact_email }}</a></p>
   </footer>
 </body>
 </html>
