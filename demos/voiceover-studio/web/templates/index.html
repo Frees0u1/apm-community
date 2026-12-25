@@ -10,7 +10,24 @@
 <body>
   <main>
     <h1>Voiceover Studio</h1>
-    <p>The server runs. ASR provider: <code>{{.ASR}}</code>. LLM provider: <code>{{.LLM}}</code>.</p>
+    <p class="muted">ASR provider: <code>{{.ASR}}</code>. LLM provider: <code>{{.LLM}}</code>.</p>
+
+    <h2>New project</h2>
+    <form method="post" action="/projects" class="row">
+      <input type="text" name="name" placeholder="Project name" maxlength="200" required>
+      <button type="submit">Create</button>
+    </form>
+
+    <h2>Projects</h2>
+    {{if .Projects}}
+    <ul class="projects">
+      {{range .Projects}}
+      <li><a href="/projects/{{.ID}}">{{.Name}}</a> <span class="muted">{{len .Recordings}} recording(s)</span></li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="muted">No projects yet.</p>
+    {{end}}
   </main>
 </body>
 </html>

@@ -1,0 +1,110 @@
+package store
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+)
+
+func TestCreateGetList(t *testing.T) {
+	s, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Create("  Demo ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Name != "Demo" || !ValidID(p.ID) {
+		t.Fatalf("project = %+v", p)
+	}
+	got, err := s.Get(p.ID)
+	if err != nil || got.Name != "Demo" {
+		t.Fatalf("get = %+v, %v", got, err)
+	}
+	list, err := s.List()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list = %v, %v", list, err)
+	}
+}
+
+func TestCreateEmptyName(t *testing.T) {
+	s, _ := New(t.TempDir())
+	if _, err := s.Create("   "); err == nil {
+		t.Fatal("want error")
+	}
+}
+
+func TestBadIDs(t *testing.T) {
+	s, _ := New(t.TempDir())
+	for _, id := range []string{"", "..", "../x", "ABCDEF0123456789", "0123456789abcde", "0123456789abcdef0"} {
+		if _, err := s.Get(id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Get(%q) = %v", id, err)
+		}
+		if _, err := s.SaveScript(id, "x"); !errors.Is(err, ErrNotFound) {
+			t.Errorf("SaveScript(%q) = %v", id, err)
+		}
+	}
+	if _, err := s.Get("0123456789abcdef"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown id = %v", err)
+	}
+}
+
+func TestSaveScriptAndRecording(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := New(dir)
+	p, _ := s.Create("A")
+	if _, err := s.SaveScript(p.ID, "Hello"); err != nil {
+		t.Fatal(err)
+	}
+	rid, rdir, err := s.NewRecordingID(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dir, "projects", p.ID, "recordings", rid); rdir != want {
+		t.Fatalf("dir = %s, want %s", rdir, want)
+	}
+	if _, err := s.AddRecording(p.ID, Recording{ID: rid, Original: "original.webm"}); err != nil {
+		t.Fatal(err)
+	}
+	// A new Store on the same folder sees the saved data.
+	s2, _ := New(dir)
+	got, err := s2.Get(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Script != "Hello" || len(got.Recordings) != 1 || got.Recordings[0].ID != rid {
+		t.Fatalf("project = %+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "projects", p.ID, "project.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConcurrentScriptSaves(t *testing.T) {
+	s, _ := New(t.TempDir())
+	p, _ := s.Create("A")
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := s.SaveScript(p.ID, "x"); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if _, err := s.Get(p.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRecordingDirRejectsBadIDs(t *testing.T) {
+	s, _ := New(t.TempDir())
+	if _, err := s.RecordingDir("0123456789abcdef", "../../etc"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v", err)
+	}
+}

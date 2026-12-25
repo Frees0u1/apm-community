@@ -1,0 +1,64 @@
+{{define "recordings"}}<ul id="recordings" class="recordings">
+  {{range .Recordings}}
+  <li>
+    <span class="muted">{{.Created.Format "2006-01-02 15:04:05"}} UTC</span>
+    <audio controls preload="none" src="/projects/{{$.ID}}/recordings/{{.ID}}/master.wav"></audio>
+  </li>
+  {{else}}
+  <li class="muted">No recordings yet.</li>
+  {{end}}
+</ul>{{end}}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.P.Name}} - Voiceover Studio</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/htmx.min.js" defer></script>
+  <script src="/static/teleprompter.js" defer></script>
+  <script src="/static/recorder.js" defer></script>
+</head>
+<body>
+  <main class="wide">
+    <p><a href="/">&larr; Projects</a></p>
+    <h1>{{.P.Name}}</h1>
+
+    <section>
+      <h2>Script</h2>
+      <form hx-post="/projects/{{.P.ID}}/script" hx-target="#script-status" hx-swap="innerHTML">
+        <textarea id="script" name="script" rows="10" placeholder="Write your script here">{{.P.Script}}</textarea>
+        <div class="row">
+          <button type="submit">Save script</button>
+          <span id="script-status" class="muted" role="status"></span>
+        </div>
+      </form>
+    </section>
+
+    <section>
+      <h2>Teleprompter</h2>
+      <div class="row controls">
+        <button type="button" id="tp-toggle">Start</button>
+        <button type="button" id="tp-reset">Top</button>
+        <label>Speed <input type="range" id="tp-speed" min="10" max="200" value="50"></label>
+        <label>Font size <input type="range" id="tp-size" min="16" max="96" value="36"></label>
+      </div>
+      <div id="tp-view" class="teleprompter" tabindex="0" aria-label="Teleprompter"><div id="tp-text"></div></div>
+    </section>
+
+    <section>
+      <h2>Record</h2>
+      {{if .CanRecord}}
+      <div class="row">
+        <button type="button" id="rec-toggle" data-url="/projects/{{.P.ID}}/recordings">Record</button>
+        <span id="rec-status" class="muted" role="status">Ready</span>
+      </div>
+      {{else}}
+      <p class="error">The server cannot find ffmpeg, so recording is off. Install ffmpeg and restart the server.</p>
+      {{end}}
+      <h3>Recordings</h3>
+      {{template "recordings" .P}}
+    </section>
+  </main>
+</body>
+</html>

@@ -5,12 +5,14 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"time"
 
 	voiceoverstudio "voiceover-studio"
 	"voiceover-studio/internal/api"
 	"voiceover-studio/internal/config"
 	"voiceover-studio/internal/provider"
+	"voiceover-studio/internal/store"
 	"voiceover-studio/web"
 )
 
@@ -33,7 +35,17 @@ func run() error {
 	if _, err := provider.NewLLM(cfg.LLM.Provider); err != nil {
 		return err
 	}
-	srv, err := api.New(web.FS, cfg.ASR.Provider, cfg.LLM.Provider)
+	st, err := store.New(cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	// A missing ffmpeg does not stop the start: uploads return an error.
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		log.Printf("warning: ffmpeg not found on PATH; recording uploads are off")
+		ffmpeg = ""
+	}
+	srv, err := api.New(web.FS, cfg.ASR.Provider, cfg.LLM.Provider, st, ffmpeg)
 	if err != nil {
 		return err
 	}
