@@ -46,7 +46,7 @@ Each segment of the edit decision list (EDL) has one of these reasons:
 | `retake` | `cut` | An earlier reading of a script line that the speaker read again. The last reading stays. The confidence is 0.8. It is not a suggestion. |
 | `manual` | `cut` | A cut that a person made in the review. The confidence is 1. It is not a suggestion. |
 
-The `align` package finds the `filler`, `false-start` and `retake` segments. The `Merge` function of the `edl` package adds them to the pause segments. An applied added segment (`filler`, `retake`) wins over each segment that it overlaps. A suggestion (`false-start`) never removes an applied segment: `Merge` clips it around the applied parts. Detection with speech-to-text is not part of the pause job yet.
+The `align` package finds the `filler`, `false-start` and `retake` segments. The `Merge` function of the `edl` package adds them to the pause segments. An applied added segment (`filler`, `retake`) wins over each segment that it overlaps. A suggestion (`false-start`) never removes an applied segment: `Merge` clips it around the applied parts. With `asr.provider = "whisper_cpp"`, the pause job also runs this step (level 1, see below).
 
 Only one job runs for each recording. A second start returns the job that runs. The server runs at most two jobs at the same time. A job stops after 10 minutes.
 
@@ -81,6 +81,46 @@ Both review routes return the new EDL as JSON. They have these replies:
 A manual cut uses `Merge`. It wins over each segment that it overlaps and trims that segment to the parts outside the cut. A trimmed part keeps its `decision`. The indexes of the segments can change after a cut, so send the `start` and `end` with each decision. A review has no way to clear a decision. A new detection replaces `edl.json` and removes all decisions and manual cuts.
 
 The server changes `edl.json` under one lock for each recording. The detection job saves its result under the same lock.
+
+## Level 1: speech-to-text with whisper.cpp
+
+Level 0 finds pauses only. Level 1 also finds filler words, false starts and retakes. It needs a script in the project and the [whisper.cpp](https://github.com/ggml-org/whisper.cpp) command line tool. To set it up:
+
+1. Install whisper.cpp. The server calls the `whisper-cli` command by default. Older builds name it `main`: set `asr.binary` for them.
+2. Download a model file, for example `ggml-base.bin`, with the script `models/download-ggml-model.sh` of whisper.cpp. A model for one language (`ggml-base.en.bin`) is faster for English.
+3. Install `ffmpeg`. The server needs it already.
+4. Put these lines in `config.local.toml`:
+
+```toml
+[asr]
+provider = "whisper_cpp"
+model = "/path/to/ggml-base.bin"
+language = "en"
+```
+
+If `asr.provider` is `whisper_cpp` and `asr.model` is empty, the server stops at start.
+
+Then select **Find pauses**. The job runs in two stages. The first half of the progress bar is the pause stage. The second half is the speech stage. The speech stage works like this:
+
+1. `ffmpeg` converts `master.wav` to a temporary 16 kHz mono WAV file.
+2. `whisper-cli` runs with `-oj -ml 1 -sow`: JSON output, one word for each segment. The server reads the word times from that JSON.
+3. The `align` package compares the words with the script. `Merge` adds the `filler`, `false-start` and `retake` segments to the pause segments. The script lines that the speaker did not read go to `missing_lines` in `edl.json`.
+
+The temporary files are in a temporary folder. The server removes the folder when the stage ends. Both programs run without a shell and without stdin.
+
+The job does not run the speech stage when `asr.provider` is `none` or when the script is empty. If the speech stage fails, the job keeps the pause result and the summary has an `asr_error` text. The details go to the server log only.
+
+The summary also gives `by_reason` (the number of segments for each reason) and `missing_lines`. The page shows both, and `asr_error`.
+
+The command line flags follow whisper.cpp 1.7 (`whisper-cli`). A newer version can change the flags or the JSON. The unit tests read stored output in this format (`internal/provider/testdata/whisper_en.json`). CI downloads no model. To test the real tool on your machine:
+
+```sh
+VOICEOVER_STUDIO_ASR_MODEL=/path/to/ggml-base.bin \
+VOICEOVER_STUDIO_ASR_SAMPLE=/path/to/speech.wav \
+go -C demos/voiceover-studio test ./internal/provider -run TestWhisperIntegration -v
+```
+
+The test is skipped when `VOICEOVER_STUDIO_ASR_MODEL` or `VOICEOVER_STUDIO_ASR_SAMPLE` is not set.
 
 ## Render and download
 
@@ -155,6 +195,10 @@ The server reads three sources. A later source overrides an earlier source.
 | Listen address | `addr` | `VOICEOVER_STUDIO_ADDR` | `127.0.0.1:8080` |
 | Data directory | `data_dir` | `VOICEOVER_STUDIO_DATA_DIR` | `data` |
 | ASR provider | `asr.provider` | `VOICEOVER_STUDIO_ASR_PROVIDER` | `none` |
+| whisper.cpp command | `asr.binary` | `VOICEOVER_STUDIO_ASR_BINARY` | `whisper-cli` |
+| whisper.cpp model file | `asr.model` | `VOICEOVER_STUDIO_ASR_MODEL` | empty (required for `whisper_cpp`) |
+| Speech language | `asr.language` | `VOICEOVER_STUDIO_ASR_LANGUAGE` | empty (automatic) |
+| Recognizer prompt | `asr.prompt` | `VOICEOVER_STUDIO_ASR_PROMPT` | empty |
 | LLM provider | `llm.provider` | `VOICEOVER_STUDIO_LLM_PROVIDER` | `openai_compatible` |
 | LLM base URL | `llm.base_url` | `VOICEOVER_STUDIO_LLM_BASE_URL` | `http://127.0.0.1:11434/v1` |
 | LLM model | `llm.model` | `VOICEOVER_STUDIO_LLM_MODEL` | `qwen2.5:7b` |
@@ -170,7 +214,7 @@ The pause settings must follow these rules. Otherwise the server stops at start.
 
 The render settings must follow these rules. Otherwise the server stops at start. `crossfade_ms` is from 10 to 30. `target_lufs` is from -70 to -5.
 
-Provider names: `none` returns a "not configured" error. `fake` returns fixed output for tests. `openai_compatible` calls an OpenAI-compatible chat API. An unknown name stops the server at start.
+Provider names: `none` returns a "not configured" error. `fake` returns fixed output for tests. `whisper_cpp` (ASR only) runs the whisper.cpp command line tool. `openai_compatible` (LLM only) calls an OpenAI-compatible chat API. An unknown name stops the server at start.
 
 The timeout is a duration string, for example `30s` or `2m`. It must be positive. An invalid value stops the server at start. Each call to the LLM server uses this timeout.
 

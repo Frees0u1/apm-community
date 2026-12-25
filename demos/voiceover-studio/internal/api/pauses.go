@@ -9,10 +9,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
+	"voiceover-studio/internal/align"
 	"voiceover-studio/internal/edl"
+	"voiceover-studio/internal/provider"
 	"voiceover-studio/internal/store"
 )
 
@@ -44,6 +47,13 @@ type PauseSummary struct {
 	SourceSeconds  float64       `json:"source_seconds"`
 	OutputSeconds  float64       `json:"output_seconds"`
 	Items          []edl.Segment `json:"items"`
+	// ByReason counts the segments for each reason.
+	ByReason map[string]int `json:"by_reason"`
+	// MissingLines are the script lines that the speaker did not read (level 1).
+	MissingLines []edl.MissingLine `json:"missing_lines,omitempty"`
+	// ASRError is a fixed text. It is set when speech recognition failed and the
+	// result holds the pauses only. Details go to the server log.
+	ASRError string `json:"asr_error,omitempty"`
 }
 
 func summarize(e edl.EDL) PauseSummary {
@@ -54,14 +64,23 @@ func summarize(e edl.EDL) PauseSummary {
 		SourceSeconds:  e.Source,
 		OutputSeconds:  m.OutputDuration(),
 		Items:          e.Segments,
+		ByReason:       map[string]int{},
+		MissingLines:   e.MissingLines,
 	}
 	for _, s := range e.Segments {
 		if s.Suggestion {
 			sum.Suggestions++
 		}
+		sum.ByReason[s.Reason]++
 	}
 	return sum
 }
+
+// Fixed texts of ASRError.
+const (
+	asrFailedText  = "speech recognition failed, the result holds the pauses only"
+	asrTimeoutText = "speech recognition took too long, the result holds the pauses only"
+)
 
 type jobState struct {
 	State    string
@@ -193,7 +212,24 @@ func (s *Server) runDetection(j *job, pid, rid, file string) {
 	defer cancel()
 	fail := func(msg string) { j.update(func(st *jobState) { st.State, st.Err = stateError, msg }) }
 
-	e, err := s.detect(ctx, file, func(p float64) { j.update(func(st *jobState) { st.Progress = p }) })
+	// Level 1 needs the speech recognizer and a script to compare with.
+	var script string
+	if s.asr != provider.NameNone && s.asrP != nil {
+		p, err := s.store.Get(pid)
+		if err != nil {
+			log.Printf("read project %s: %v", pid, err)
+		} else if strings.TrimSpace(p.Script) != "" {
+			script = p.Script
+		}
+	}
+	withASR := script != ""
+	// The pause stage fills the first half of the bar when the ASR stage follows.
+	scale := 1.0
+	if withASR {
+		scale = 0.5
+	}
+
+	e, err := s.detect(ctx, file, func(p float64) { j.update(func(st *jobState) { st.Progress = p * scale }) })
 	if err != nil {
 		log.Printf("pause detection %s/%s: %v", pid, rid, err)
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -202,6 +238,20 @@ func (s *Server) runDetection(j *job, pid, rid, file string) {
 		}
 		fail("detection failed")
 		return
+	}
+	asrError := ""
+	if withASR {
+		j.update(func(st *jobState) { st.Progress = 0.5 })
+		merged, err := s.alignSpeech(ctx, file, script, e)
+		if err != nil {
+			log.Printf("speech recognition %s/%s: %v", pid, rid, err)
+			asrError = asrFailedText
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				asrError = asrTimeoutText
+			}
+		} else {
+			e = merged
+		}
 	}
 	b, err := json.MarshalIndent(e, "", "  ")
 	if err == nil {
@@ -215,7 +265,24 @@ func (s *Server) runDetection(j *job, pid, rid, file string) {
 		return
 	}
 	sum := summarize(e)
+	sum.ASRError = asrError
 	j.update(func(st *jobState) { st.State, st.Progress, st.Result = stateDone, 1, &sum })
+}
+
+// alignSpeech transcribes the master file, compares the words with the script
+// and merges the resulting segments and missing lines into base.
+func (s *Server) alignSpeech(ctx context.Context, file, script string, base edl.EDL) (edl.EDL, error) {
+	words, err := s.asrP.Transcribe(ctx, file)
+	if err != nil {
+		return edl.EDL{}, err
+	}
+	res := align.Align(script, words, align.Options{})
+	merged := edl.Merge(base, res.Segments)
+	merged.MissingLines = res.Missing
+	if err := merged.Validate(); err != nil {
+		return edl.EDL{}, fmt.Errorf("merged edl: %w", err)
+	}
+	return merged, nil
 }
 
 // pauseEvents streams the state of the job as server-sent events:

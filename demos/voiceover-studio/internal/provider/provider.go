@@ -77,6 +77,7 @@ const (
 	NameNone             = "none"
 	NameFake             = "fake"
 	NameOpenAICompatible = "openai_compatible"
+	NameWhisperCPP       = "whisper_cpp"
 )
 
 // LLMOptions holds the settings that NewLLM needs.
@@ -89,15 +90,32 @@ type LLMOptions struct {
 	Models map[string]string
 }
 
-// NewASR returns the ASR implementation for name.
-func NewASR(name string) (ASR, error) {
-	switch name {
+// ASROptions holds the settings that NewASR needs.
+type ASROptions struct {
+	Name string
+	// Binary is the whisper.cpp command. Empty selects "whisper-cli".
+	Binary string
+	// Model is the whisper.cpp model file. whisper_cpp requires it.
+	Model string
+	// Language is a language code. Empty selects automatic detection.
+	Language string
+	// Prompt is an optional text that guides the recognizer.
+	Prompt string
+	// FFmpeg is the ffmpeg command. Empty selects "ffmpeg".
+	FFmpeg string
+}
+
+// NewASR returns the ASR implementation for opts.Name. It starts no subprocess.
+func NewASR(opts ASROptions) (ASR, error) {
+	switch opts.Name {
 	case NameNone:
 		return noneASR{}, nil
 	case NameFake:
 		return FakeASR{}, nil
+	case NameWhisperCPP:
+		return newWhisperCPP(opts)
 	}
-	return nil, fmt.Errorf("unknown asr provider %q", name)
+	return nil, fmt.Errorf("unknown asr provider %q", opts.Name)
 }
 
 // NewLLM returns the LLM implementation for opts.Name. It makes no network call.

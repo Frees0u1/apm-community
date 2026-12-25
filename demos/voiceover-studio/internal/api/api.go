@@ -50,6 +50,7 @@ type Server struct {
 	tmpl       *template.Template
 	web        fs.FS
 	asr        string
+	asrP       provider.ASR
 	llm        string
 	llmP       provider.LLM
 	store      *store.Store
@@ -68,16 +69,18 @@ type Server struct {
 }
 
 // New builds a Server from an FS that holds templates/ and static/. It makes
-// no call to the LLM.
+// no call to the ASR or the LLM.
 // ffmpegPath may be empty: the pages work and uploads and renders return an error.
 // Pause detection needs ffmpegPath and ffprobePath. Without both, it returns an error.
 // The render needs ffmpegPath only.
-func New(web fs.FS, asrName, llmName string, llm provider.LLM, st *store.Store, ffmpegPath, ffprobePath string, pauses edl.Settings, render pipeline.RenderSettings) (*Server, error) {
+// With asrName other than "none", the detection job also transcribes the master
+// file with asr, so it finds fillers, false starts and retakes (level 1).
+func New(web fs.FS, asrName string, asr provider.ASR, llmName string, llm provider.LLM, st *store.Store, ffmpegPath, ffprobePath string, pauses edl.Settings, render pipeline.RenderSettings) (*Server, error) {
 	t, err := template.ParseFS(web, "templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
-	s := &Server{tmpl: t, web: web, asr: asrName, llm: llmName, llmP: llm, store: st, maxUpload: maxUpload, jobs: newRegistry(maxJobs), jobTimeout: defaultJobTimeout,
+	s := &Server{tmpl: t, web: web, asr: asrName, asrP: asr, llm: llmName, llmP: llm, store: st, maxUpload: maxUpload, jobs: newRegistry(maxJobs), jobTimeout: defaultJobTimeout,
 		renderSettings: render, renderSlot: make(chan struct{}, maxRenders), renderTimeout: defaultRenderTimeout}
 	if ffmpegPath != "" {
 		s.convert = func(ctx context.Context, src, dst string) error {

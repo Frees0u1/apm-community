@@ -19,6 +19,7 @@ const defaults = `addr = "127.0.0.1:1"
 data_dir = "d"
 [asr]
 provider = "none"
+binary = "bin-default"
 [llm]
 provider = "none"
 base_url = "http://127.0.0.1:1/v1"
@@ -48,6 +49,9 @@ func TestLoadPrecedence(t *testing.T) {
 	const local = `addr = "127.0.0.1:2"
 [asr]
 provider = "fake"
+model = "model-local"
+language = "en"
+prompt = "prompt-local"
 [llm]
 base_url = "http://127.0.0.1:2/v1"
 model = "m-local"
@@ -56,13 +60,17 @@ timeout = "20s"
 polish = "p-local"
 `
 	env := map[string]string{
-		EnvAddr:       "127.0.0.1:3",
-		EnvDataDir:    "e",
-		EnvASR:        "env-asr",
-		EnvLLM:        "fake",
-		EnvLLMBaseURL: "http://127.0.0.1:3/v1",
-		EnvLLMModel:   "m-env",
-		EnvLLMTimeout: "30s",
+		EnvAddr:        "127.0.0.1:3",
+		EnvDataDir:     "e",
+		EnvASR:         "env-asr",
+		EnvASRBinary:   "bin-env",
+		EnvASRModel:    "model-env",
+		EnvASRLanguage: "zh",
+		EnvASRPrompt:   "prompt-env",
+		EnvLLM:         "fake",
+		EnvLLMBaseURL:  "http://127.0.0.1:3/v1",
+		EnvLLMModel:    "m-env",
+		EnvLLMTimeout:  "30s",
 	}
 
 	llm := func(provider, base, model, timeout, polish string) LLM {
@@ -74,10 +82,10 @@ polish = "p-local"
 		env   map[string]string
 		want  Config
 	}{
-		{"defaults only", "", nil, Config{"127.0.0.1:1", "d", Provider{"none"}, llm("none", "http://127.0.0.1:1/v1", "m-default", "10s", "p-default"), defaultPauses, defaultRender}},
-		{"local over defaults", local, nil, Config{"127.0.0.1:2", "d", Provider{"fake"}, llm("none", "http://127.0.0.1:2/v1", "m-local", "20s", "p-local"), defaultPauses, defaultRender}},
-		{"env over local", local, env, Config{"127.0.0.1:3", "e", Provider{"env-asr"}, llm("fake", "http://127.0.0.1:3/v1", "m-env", "30s", "p-local"), defaultPauses, defaultRender}},
-		{"env over defaults", "", env, Config{"127.0.0.1:3", "e", Provider{"env-asr"}, llm("fake", "http://127.0.0.1:3/v1", "m-env", "30s", "p-default"), defaultPauses, defaultRender}},
+		{"defaults only", "", nil, Config{"127.0.0.1:1", "d", ASR{Provider: "none", Binary: "bin-default"}, llm("none", "http://127.0.0.1:1/v1", "m-default", "10s", "p-default"), defaultPauses, defaultRender}},
+		{"local over defaults", local, nil, Config{"127.0.0.1:2", "d", ASR{"fake", "bin-default", "model-local", "en", "prompt-local"}, llm("none", "http://127.0.0.1:2/v1", "m-local", "20s", "p-local"), defaultPauses, defaultRender}},
+		{"env over local", local, env, Config{"127.0.0.1:3", "e", ASR{"env-asr", "bin-env", "model-env", "zh", "prompt-env"}, llm("fake", "http://127.0.0.1:3/v1", "m-env", "30s", "p-local"), defaultPauses, defaultRender}},
+		{"env over defaults", "", env, Config{"127.0.0.1:3", "e", ASR{"env-asr", "bin-env", "model-env", "zh", "prompt-env"}, llm("fake", "http://127.0.0.1:3/v1", "m-env", "30s", "p-default"), defaultPauses, defaultRender}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -220,6 +228,46 @@ func TestLoadInvalidTimeout(t *testing.T) {
 	}
 }
 
+func TestWhisperNeedsModel(t *testing.T) {
+	none := func(string) string { return "" }
+	absent := func(t *testing.T) string { return filepath.Join(t.TempDir(), "absent.toml") }
+	t.Run("missing model fails", func(t *testing.T) {
+		loc := writeLocal(t, "[asr]\nprovider = \"whisper_cpp\"\n")
+		_, err := Load([]byte(defaults), loc, none)
+		if err == nil || !strings.Contains(err.Error(), "asr.model") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("model from the environment", func(t *testing.T) {
+		loc := writeLocal(t, "[asr]\nprovider = \"whisper_cpp\"\n")
+		c, err := Load([]byte(defaults), loc, func(k string) string {
+			if k == EnvASRModel {
+				return "m.bin"
+			}
+			return ""
+		})
+		if err != nil || c.ASR.Model != "m.bin" {
+			t.Fatalf("got %+v, %v", c.ASR, err)
+		}
+	})
+	t.Run("provider from the environment", func(t *testing.T) {
+		_, err := Load([]byte(defaults), absent(t), func(k string) string {
+			if k == EnvASR {
+				return "whisper_cpp"
+			}
+			return ""
+		})
+		if err == nil {
+			t.Fatal("want error")
+		}
+	})
+	t.Run("none needs no model", func(t *testing.T) {
+		if _, err := Load([]byte(defaults), absent(t), none); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 func TestTimeoutDuration(t *testing.T) {
 	if d := (LLM{Timeout: "90s"}).TimeoutDuration(); d != 90*time.Second {
 		t.Errorf("got %v", d)
@@ -239,6 +287,9 @@ func TestShippedDefaults(t *testing.T) {
 	}
 	if c.Addr == "" || c.ASR.Provider != "none" || c.Pauses != defaultPauses || c.Render != defaultRender {
 		t.Errorf("got %+v", c)
+	}
+	if c.ASR.Model != "" || c.ASR.Language != "" || c.ASR.Prompt != "" || strings.ContainsAny(c.ASR.Binary, `/\`) {
+		t.Errorf("asr defaults hold a path or a value: %+v", c.ASR)
 	}
 	if c.LLM.Provider != "openai_compatible" || c.LLM.BaseURL != "http://127.0.0.1:11434/v1" {
 		t.Errorf("llm = %+v", c.LLM)

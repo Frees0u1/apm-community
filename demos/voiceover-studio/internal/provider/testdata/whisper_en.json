@@ -1,0 +1,48 @@
+{
+  "systeminfo": "AVX = 1",
+  "model": {"type": "base", "multilingual": true},
+  "params": {"model": "model.bin", "language": "en", "translate": false},
+  "result": {"language": "en"},
+  "transcription": [
+    {
+      "timestamps": {"from": "00:00:00,000", "to": "00:00:00,420"},
+      "offsets": {"from": 0, "to": 420},
+      "text": " [_BEG_]"
+    },
+    {
+      "timestamps": {"from": "00:00:00,420", "to": "00:00:00,900"},
+      "offsets": {"from": 420, "to": 900},
+      "text": " Um"
+    },
+    {
+      "timestamps": {"from": "00:00:00,900", "to": "00:00:01,350"},
+      "offsets": {"from": 900, "to": 1350},
+      "text": " welcome"
+    },
+    {
+      "timestamps": {"from": "00:00:01,350", "to": "00:00:01,600"},
+      "offsets": {"from": 1350, "to": 1600},
+      "text": " to"
+    },
+    {
+      "timestamps": {"from": "00:00:01,600", "to": "00:00:01,800"},
+      "offsets": {"from": 1600, "to": 1800},
+      "text": " "
+    },
+    {
+      "timestamps": {"from": "00:00:01,800", "to": "00:00:02,300"},
+      "offsets": {"from": 1800, "to": 2300},
+      "text": " the"
+    },
+    {
+      "timestamps": {"from": "00:00:02,300", "to": "00:00:02,900"},
+      "offsets": {"from": 2300, "to": 2900},
+      "text": " demo."
+    },
+    {
+      "timestamps": {"from": "00:00:02,900", "to": "00:00:03,500"},
+      "offsets": {"from": 2900, "to": 3500},
+      "text": " [BLANK_AUDIO]"
+    }
+  ]
+}
