@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 )
@@ -18,20 +19,40 @@ type Provider struct {
 	Provider string `toml:"provider"`
 }
 
+// LLM holds the settings of the language model provider.
+type LLM struct {
+	Provider string `toml:"provider"`
+	BaseURL  string `toml:"base_url"`
+	Model    string `toml:"model"`
+	// Timeout is a duration string such as "60s". Load checks it.
+	Timeout string `toml:"timeout"`
+	// Models maps a task to a model. A task that is not here uses Model.
+	Models map[string]string `toml:"models"`
+}
+
+// TimeoutDuration returns Timeout as a duration. Load has checked it.
+func (l LLM) TimeoutDuration() time.Duration {
+	d, _ := time.ParseDuration(l.Timeout)
+	return d
+}
+
 // Config holds all settings.
 type Config struct {
 	Addr    string   `toml:"addr"`
 	DataDir string   `toml:"data_dir"`
 	ASR     Provider `toml:"asr"`
-	LLM     Provider `toml:"llm"`
+	LLM     LLM      `toml:"llm"`
 }
 
 // Environment variable names. All carry the prefix VOICEOVER_STUDIO_.
 const (
-	EnvAddr    = "VOICEOVER_STUDIO_ADDR"
-	EnvDataDir = "VOICEOVER_STUDIO_DATA_DIR"
-	EnvASR     = "VOICEOVER_STUDIO_ASR_PROVIDER"
-	EnvLLM     = "VOICEOVER_STUDIO_LLM_PROVIDER"
+	EnvAddr       = "VOICEOVER_STUDIO_ADDR"
+	EnvDataDir    = "VOICEOVER_STUDIO_DATA_DIR"
+	EnvASR        = "VOICEOVER_STUDIO_ASR_PROVIDER"
+	EnvLLM        = "VOICEOVER_STUDIO_LLM_PROVIDER"
+	EnvLLMBaseURL = "VOICEOVER_STUDIO_LLM_BASE_URL"
+	EnvLLMModel   = "VOICEOVER_STUDIO_LLM_MODEL"
+	EnvLLMTimeout = "VOICEOVER_STUDIO_LLM_TIMEOUT"
 )
 
 // Load decodes defaults (TOML text), then the file at localPath if it exists,
@@ -62,6 +83,18 @@ func Load(defaults []byte, localPath string, getenv func(string) string) (Config
 	override(&c.DataDir, getenv(EnvDataDir))
 	override(&c.ASR.Provider, getenv(EnvASR))
 	override(&c.LLM.Provider, getenv(EnvLLM))
+	override(&c.LLM.BaseURL, getenv(EnvLLMBaseURL))
+	override(&c.LLM.Model, getenv(EnvLLMModel))
+	override(&c.LLM.Timeout, getenv(EnvLLMTimeout))
+	if c.LLM.Timeout != "" {
+		d, err := time.ParseDuration(c.LLM.Timeout)
+		if err != nil {
+			return Config{}, fmt.Errorf("llm timeout: %w", err)
+		}
+		if d <= 0 {
+			return Config{}, fmt.Errorf("llm timeout %q must be positive", c.LLM.Timeout)
+		}
+	}
 	return c, nil
 }
 

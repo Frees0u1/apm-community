@@ -11,6 +11,28 @@ main {
   padding: 0 1rem;
 }
 
+dt {
+  font-weight: 600;
+  margin-top: 1rem;
+}
+
+dd {
+  margin: 0.25rem 0 0;
+}
+
+.status-ok {
+  color: #1a7f37;
+}
+
+.status-off {
+  color: #b42318;
+}
+
+.detail {
+  color: #555;
+  font-size: 0.875rem;
+}
+
 main.wide {
   max-width: 52rem;
   margin: 2rem auto;

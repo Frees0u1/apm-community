@@ -28,11 +28,18 @@ func run() error {
 		return err
 	}
 	// The providers are built now so that a bad name stops the start.
-	// Later children pass them to the handlers.
+	// The LLM provider makes no network call until the first request.
 	if _, err := provider.NewASR(cfg.ASR.Provider); err != nil {
 		return err
 	}
-	if _, err := provider.NewLLM(cfg.LLM.Provider); err != nil {
+	llm, err := provider.NewLLM(provider.LLMOptions{
+		Name:    cfg.LLM.Provider,
+		BaseURL: cfg.LLM.BaseURL,
+		Model:   cfg.LLM.Model,
+		Timeout: cfg.LLM.TimeoutDuration(),
+		Models:  cfg.LLM.Models,
+	})
+	if err != nil {
 		return err
 	}
 	st, err := store.New(cfg.DataDir)
@@ -45,7 +52,7 @@ func run() error {
 		log.Printf("warning: ffmpeg not found on PATH; recording uploads are off")
 		ffmpeg = ""
 	}
-	srv, err := api.New(web.FS, cfg.ASR.Provider, cfg.LLM.Provider, st, ffmpeg)
+	srv, err := api.New(web.FS, cfg.ASR.Provider, cfg.LLM.Provider, llm, st, ffmpeg)
 	if err != nil {
 		return err
 	}

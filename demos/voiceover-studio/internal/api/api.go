@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"voiceover-studio/internal/pipeline"
+	"voiceover-studio/internal/provider"
 	"voiceover-studio/internal/store"
 )
 
@@ -47,19 +48,21 @@ type Server struct {
 	web       fs.FS
 	asr       string
 	llm       string
+	llmP      provider.LLM
 	store     *store.Store
 	convert   Converter // nil when ffmpeg is missing
 	maxUpload int64
 }
 
-// New builds a Server from an FS that holds templates/ and static/.
+// New builds a Server from an FS that holds templates/ and static/. It makes
+// no call to the LLM.
 // ffmpegPath may be empty: the pages work and uploads return an error.
-func New(web fs.FS, asrName, llmName string, st *store.Store, ffmpegPath string) (*Server, error) {
+func New(web fs.FS, asrName, llmName string, llm provider.LLM, st *store.Store, ffmpegPath string) (*Server, error) {
 	t, err := template.ParseFS(web, "templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
-	s := &Server{tmpl: t, web: web, asr: asrName, llm: llmName, store: st, maxUpload: maxUpload}
+	s := &Server{tmpl: t, web: web, asr: asrName, llm: llmName, llmP: llm, store: st, maxUpload: maxUpload}
 	if ffmpegPath != "" {
 		s.convert = func(ctx context.Context, src, dst string) error {
 			return pipeline.ToMaster(ctx, ffmpegPath, src, dst)
@@ -73,6 +76,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/", http.FileServerFS(s.web))
 	mux.HandleFunc("GET /{$}", s.index)
+	mux.HandleFunc("GET /settings", s.settings)
 	mux.HandleFunc("POST /projects", s.createProject)
 	mux.HandleFunc("GET /projects/{id}", s.project)
 	mux.HandleFunc("POST /projects/{id}/script", s.saveScript)
@@ -86,6 +90,45 @@ func (s *Server) render(w http.ResponseWriter, name string, data any) {
 	if err := s.tmpl.ExecuteTemplate(w, name, data); err != nil {
 		http.Error(w, "render failed", http.StatusInternalServerError)
 	}
+}
+
+// baseURLer is an optional interface of an LLM that has a base URL.
+type baseURLer interface{ BaseURL() string }
+
+// SettingsData is the template data of the settings page. LLM buttons use
+// LLMAvailable to set the disabled attribute.
+type SettingsData struct {
+	ASR          string
+	LLM          string
+	BaseURL      string
+	LLMAvailable bool
+	Models       []string
+	Error        string
+}
+
+// probe asks the LLM server for its models. The call uses the timeout of the
+// provider. It runs only when the page is requested.
+func (s *Server) probe(r *http.Request) SettingsData {
+	d := SettingsData{ASR: s.asr, LLM: s.llm}
+	if b, ok := s.llmP.(baseURLer); ok {
+		d.BaseURL = b.BaseURL()
+	}
+	lister, ok := s.llmP.(provider.ModelLister)
+	if !ok {
+		return d
+	}
+	models, err := lister.Models(r.Context())
+	if err != nil {
+		d.Error = err.Error()
+		return d
+	}
+	d.LLMAvailable = true
+	d.Models = models
+	return d
+}
+
+func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
+	s.render(w, "settings.html", s.probe(r))
 }
 
 func (s *Server) index(w http.ResponseWriter, _ *http.Request) {
