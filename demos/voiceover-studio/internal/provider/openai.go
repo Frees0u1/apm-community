@@ -123,6 +123,10 @@ func (o *openAICompatible) Complete(ctx context.Context, req Request) (string, e
 // where root is base_url without its /v1 ending. If that fails, it asks
 // GET {base_url}/models.
 func (o *openAICompatible) Models(ctx context.Context) ([]string, error) {
+	// One deadline covers both calls, so a server that hangs holds the
+	// settings page for the timeout once, not twice.
+	ctx, cancel := context.WithTimeout(ctx, o.timeout)
+	defer cancel()
 	tagsURL := strings.TrimSuffix(o.baseURL, "/v1") + "/api/tags"
 	names, tagsErr := o.listModels(ctx, tagsURL, func(raw []byte) ([]string, error) {
 		var r struct {
@@ -164,8 +168,6 @@ func (o *openAICompatible) Models(ctx context.Context) ([]string, error) {
 }
 
 func (o *openAICompatible) listModels(ctx context.Context, u string, parse func([]byte) ([]string, error)) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, o.timeout)
-	defer cancel()
 	hr, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err

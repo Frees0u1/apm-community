@@ -115,16 +115,21 @@ func TestOpenAITimeout(t *testing.T) {
 	defer srv.Close()
 	defer close(release)
 
-	llm := newOpenAI(t, srv.URL+"/v1", 50*time.Millisecond, nil)
+	llm := newOpenAI(t, srv.URL+"/v1", 200*time.Millisecond, nil)
 	start := time.Now()
 	if _, err := llm.Complete(context.Background(), Request{}); err == nil {
 		t.Fatal("chat: want timeout error")
 	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("chat took %v, the timeout is 200ms", d)
+	}
+	// Models tries /api/tags and then /models. One timeout covers both.
+	start = time.Now()
 	if _, err := llm.(ModelLister).Models(context.Background()); err == nil {
 		t.Fatal("models: want timeout error")
 	}
 	if d := time.Since(start); d > 2*time.Second {
-		t.Errorf("calls took %v, the timeout is 50ms", d)
+		t.Errorf("models took %v, the timeout is 200ms", d)
 	}
 }
 
