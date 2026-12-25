@@ -27,6 +27,13 @@
           <li><span class="review-swatch review-kind-manual"></span>Manual cut</li>
         </ul>
         <div class="review-wave"></div>
+        <div class="preview row" role="group" aria-label="Preview">
+          <button type="button" class="preview-play">Play</button>
+          <button type="button" class="preview-mode" data-mode="source" aria-pressed="false">Source</button>
+          <button type="button" class="preview-mode" data-mode="cleaned" aria-pressed="true">Cleaned</button>
+          <span class="preview-pos muted">0:00.00 / 0:00.00</span>
+          <span class="preview-status muted" role="status"></span>
+        </div>
         <p class="review-empty muted" hidden>The EDL has no segments.</p>
         <ul class="review-list"></ul>
       </div>
@@ -87,9 +94,10 @@
   <script src="/static/vendor/wavesurfer/wavesurfer.min.js" defer></script>
   <script src="/static/vendor/wavesurfer/regions.min.js" defer></script>
   <script src="/static/review.js" defer></script>
+  <script src="/static/preview.js" defer></script>
 </head>
 <body>
-  <main class="wide">
+  <main class="wide" data-crossfade-ms="{{.CrossfadeMS}}">
     <p><a href="/">&larr; Projects</a></p>
     <h1>{{.P.Name}}</h1>
 

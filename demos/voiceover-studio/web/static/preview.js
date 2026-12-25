@@ -1,0 +1,379 @@
+// Preview: plays the recording as the EDL would cut it, with no render and no
+// request for each change. The page decodes master.wav one time for each panel,
+// when the user first starts the preview. After that, playback reads only memory.
+//
+// The EDL comes from the "review:edl" event that review.js sends on the panel root.
+// This file never reads an EDL from the server.
+//
+// removed(), buildMap(), toOutput() and toSource() copy the Go rules line by line:
+//   removed    = edl.EDL.Removed         (internal/edl/edl.go)
+//   buildMap   = edl.NewTimeMap + Kept   (internal/edl/timemap.go)
+//   toOutput   = edl.TimeMap.ToOutput
+//   toSource   = edl.TimeMap.ToSource
+// Change the Go code and this file together.
+//
+// Playback uses the audio clock. Each kept interval is one buffer source with its
+// own gain node. All of them are scheduled in one pass, so no join depends on a timer.
+(function () {
+  "use strict";
+
+  var DEFAULT_CROSSFADE_MS = 20;
+  var AROUND_SECONDS = 2;
+
+  var panels = new WeakMap();
+  var ctx = null; // one AudioContext for the page. A click handler creates it.
+  var active = null; // the panel that plays now
+
+  function fmt(seconds) {
+    var s = Math.max(0, seconds);
+    var m = Math.floor(s / 60);
+    return m + ":" + (s - m * 60).toFixed(2).padStart(5, "0");
+  }
+
+  function crossfadeSeconds() {
+    var main = document.querySelector("main");
+    var ms = main ? Number(main.dataset.crossfadeMs) : NaN;
+    return (ms > 0 ? ms : DEFAULT_CROSSFADE_MS) / 1000;
+  }
+
+  // removed: the source intervals that the EDL takes out. Same rule as EDL.Removed.
+  function removed(edl) {
+    var out = [];
+    edl.segments.forEach(function (s) {
+      if (s.decision === "rejected" || (!s.decision && s.suggestion)) return;
+      if (s.action === "cut") {
+        out.push({ start: s.start, end: s.end });
+      } else if (s.action === "shorten") {
+        out.push({ start: s.start + s.keep / 2, end: s.end - s.keep / 2 });
+      }
+    });
+    return out;
+  }
+
+  // buildMap: NewTimeMap (clamp, sort, merge) and Kept (the gaps between the cuts).
+  function buildMap(source, intervals) {
+    var iv = [];
+    intervals.forEach(function (r) {
+      var start = r.start < 0 ? 0 : r.start;
+      var end = r.end > source ? source : r.end;
+      if (start < end) iv.push({ start: start, end: end });
+    });
+    iv.sort(function (a, b) { return a.start - b.start; });
+    var merged = [];
+    iv.forEach(function (r) {
+      var n = merged.length;
+      if (n > 0 && r.start <= merged[n - 1].end) {
+        if (r.end > merged[n - 1].end) merged[n - 1].end = r.end;
+        return;
+      }
+      merged.push(r);
+    });
+    var kept = [];
+    var pos = 0;
+    var total = 0;
+    merged.forEach(function (r) {
+      if (r.start > pos) kept.push({ start: pos, end: r.start });
+      pos = r.end;
+      total += r.end - r.start;
+    });
+    if (pos < source) kept.push({ start: pos, end: source });
+    return { source: source, removed: merged, kept: kept, duration: source - total };
+  }
+
+  // toOutput: TimeMap.ToOutput. A source time inside a cut maps to the point of the cut.
+  function toOutput(map, src) {
+    if (src < 0) src = 0;
+    if (src > map.source) src = map.source;
+    var gone = 0;
+    for (var i = 0; i < map.removed.length; i++) {
+      var r = map.removed[i];
+      if (src <= r.start) break;
+      if (src < r.end) return r.start - gone;
+      gone += r.end - r.start;
+    }
+    return src - gone;
+  }
+
+  // toSource: TimeMap.ToSource. An output time at a cut maps to the source time after it.
+  function toSource(map, out) {
+    if (out < 0) out = 0;
+    if (out > map.duration) out = map.duration;
+    var gone = 0;
+    for (var i = 0; i < map.removed.length; i++) {
+      var r = map.removed[i];
+      if (out < r.start - gone) break;
+      gone += r.end - r.start;
+    }
+    return out + gone;
+  }
+
+  // loadSource is the only network read of this file. It gets master.wav once.
+  function loadSource(url) {
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error("The audio could not load");
+      return r.arrayBuffer();
+    }).then(function (data) {
+      return ctx.decodeAudioData(data);
+    });
+  }
+
+  function state(root) {
+    var st = panels.get(root);
+    if (!st) {
+      st = {
+        root: root, buffer: null, loading: null, map: null, edl: null,
+        mode: "cleaned", playing: false, auditioning: false,
+        pos: 0, from: 0, end: 0, t0: 0, nodes: [], raf: 0
+      };
+      panels.set(root, st);
+    }
+    return st;
+  }
+
+  function status(st, msg, isError) {
+    var s = st.root.querySelector(".preview-status");
+    if (!s) return;
+    s.textContent = msg;
+    s.dataset.state = isError ? "error" : "idle";
+  }
+
+  function duration(st) {
+    if (!st.map) return 0;
+    return st.mode === "source" ? st.map.source : st.map.duration;
+  }
+
+  function position(st) {
+    if (!st.playing) return st.pos;
+    return Math.min(st.end, st.from + (ctx.currentTime - st.t0));
+  }
+
+  function draw(st) {
+    var out = st.root.querySelector(".preview-pos");
+    if (out) out.textContent = fmt(position(st)) + " / " + fmt(duration(st));
+    var play = st.root.querySelector(".preview-play");
+    if (play) play.textContent = st.playing ? "Stop" : "Play";
+    st.root.querySelectorAll(".preview-mode").forEach(function (b) {
+      b.setAttribute("aria-pressed", b.dataset.mode === st.mode ? "true" : "false");
+    });
+  }
+
+  function stopNodes(st) {
+    st.nodes.forEach(function (n) {
+      try { n.stop(); } catch (e) { /* the node never started */ }
+      n.disconnect();
+    });
+    st.nodes = [];
+    if (st.raf) cancelAnimationFrame(st.raf);
+    st.raf = 0;
+  }
+
+  function stop(st) {
+    if (st.playing) st.pos = position(st);
+    stopNodes(st);
+    st.playing = false;
+    st.auditioning = false;
+    if (active === st) active = null;
+    draw(st);
+  }
+
+  // pieces lists the parts of the buffer that play between from and to, in the time
+  // of the current mode. rel is the delay from the start of playback.
+  function pieces(st, from, to) {
+    if (st.mode === "source") {
+      return [{ offset: from, dur: to - from, rel: 0 }];
+    }
+    var out = [];
+    var at = 0;
+    st.map.kept.forEach(function (iv) {
+      var len = iv.end - iv.start;
+      var a = Math.max(at, from);
+      var b = Math.min(at + len, to);
+      if (b > a) out.push({ offset: iv.start + (a - at), dur: b - a, rel: a - from });
+      at += len;
+    });
+    return out;
+  }
+
+  function tick(st) {
+    draw(st);
+    if (!st.playing) return;
+    if (ctx.currentTime >= st.t0 + (st.end - st.from)) {
+      st.pos = st.end >= duration(st) - 0.001 ? 0 : st.end;
+      stopNodes(st);
+      st.playing = false;
+      st.auditioning = false;
+      if (active === st) active = null;
+      draw(st);
+      return;
+    }
+    st.raf = requestAnimationFrame(function () { tick(st); });
+  }
+
+  // start schedules every piece in one pass on the audio clock. Each piece has a
+  // linear gain ramp at both edges, as long as render.crossfade_ms.
+  function start(st, from, to) {
+    if (active && active !== st) stop(active);
+    stopNodes(st);
+    var xf = crossfadeSeconds();
+    st.from = from;
+    st.end = to;
+    st.t0 = ctx.currentTime + 0.05;
+    pieces(st, from, to).forEach(function (p) {
+      var src = ctx.createBufferSource();
+      src.buffer = st.buffer;
+      var gain = ctx.createGain();
+      var ramp = Math.min(xf, p.dur / 2);
+      var at = st.t0 + p.rel;
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(1, at + ramp);
+      gain.gain.setValueAtTime(1, at + p.dur - ramp);
+      gain.gain.linearRampToValueAtTime(0, at + p.dur);
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(at, p.offset, p.dur);
+      st.nodes.push(src);
+    });
+    st.playing = true;
+    active = st;
+    tick(st);
+  }
+
+  // ready makes sure the context runs and the buffer is decoded. A click handler
+  // calls it, so the browser allows the audio.
+  function ready(st) {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    var resumed = ctx.resume();
+    if (!st.map) {
+      status(st, "No pauses found yet. Select Find pauses first.", true);
+      return Promise.reject(new Error("no edl"));
+    }
+    if (!st.loading) {
+      status(st, "Loading audio", false);
+      st.loading = loadSource(st.root.dataset.audio).then(function (buf) {
+        st.buffer = buf;
+        status(st, "", false);
+      }, function (err) {
+        st.loading = null;
+        status(st, err.message, true);
+        throw err;
+      });
+    }
+    return Promise.all([resumed, st.loading]);
+  }
+
+  function play(root, from, to, audition) {
+    var st = state(root);
+    ready(st).then(function () {
+      // The EDL can change while the audio loads. Clamp to the current map.
+      var max = duration(st);
+      var a = from === null ? st.pos : from;
+      if (from === null && a >= max - 0.001) a = 0;
+      a = Math.min(Math.max(0, a), max);
+      var b = to === null ? max : Math.min(Math.max(a, to), max);
+      if (b - a <= 0.001) return;
+      st.auditioning = audition;
+      start(st, a, b);
+    }).catch(function () { /* ready() showed the message */ });
+  }
+
+  function convert(map, v, fromMode, toMode) {
+    if (fromMode === toMode) return v;
+    return toMode === "source" ? toSource(map, v) : toOutput(map, v);
+  }
+
+  // setMode keeps the play position. It maps the position, and the end of a window.
+  function setMode(st, mode) {
+    if (mode === st.mode) return;
+    var pos = position(st);
+    var end = st.end;
+    var was = st.playing;
+    var audition = st.auditioning;
+    var oldMode = st.mode;
+    if (was) stopNodes(st);
+    st.mode = mode;
+    if (st.map) {
+      pos = convert(st.map, pos, oldMode, mode);
+      end = convert(st.map, end, oldMode, mode);
+    }
+    st.pos = pos;
+    if (was) {
+      st.playing = false;
+      start(st, pos, audition ? Math.max(pos, end) : duration(st));
+      st.auditioning = audition;
+    }
+    draw(st);
+  }
+
+  // onEDL replaces the intervals. A playing preview starts again from the mapped position.
+  function onEDL(root, edl) {
+    var st = state(root);
+    var old = st.map;
+    var pos = position(st);
+    var end = st.end;
+    var was = st.playing;
+    var audition = st.auditioning;
+    if (was) stopNodes(st);
+    st.edl = edl;
+    st.map = edl ? buildMap(edl.source_duration, removed(edl)) : null;
+    if (!st.map) {
+      st.playing = false;
+      st.auditioning = false;
+      st.pos = 0;
+      if (active === st) active = null;
+      draw(st);
+      return;
+    }
+    if (old && st.mode === "cleaned") {
+      // The position is output time, which the new cuts change. Go through source time.
+      pos = toOutput(st.map, toSource(old, pos));
+      end = toOutput(st.map, toSource(old, end));
+    }
+    st.pos = Math.min(pos, duration(st));
+    if (was) {
+      st.playing = false;
+      start(st, st.pos, audition ? Math.min(Math.max(st.pos, end), duration(st)) : duration(st));
+      st.auditioning = audition;
+    }
+    draw(st);
+  }
+
+  // around plays 2 s before and 2 s after one segment, in the current mode.
+  function around(root, index) {
+    var st = state(root);
+    var seg = st.edl && st.edl.segments[index];
+    if (!seg || !st.map) return;
+    var a;
+    var b;
+    if (st.mode === "source") {
+      a = seg.start - AROUND_SECONDS;
+      b = seg.end + AROUND_SECONDS;
+    } else {
+      // A cut is one point in output time. A segment that stays has its own length.
+      a = toOutput(st.map, seg.start) - AROUND_SECONDS;
+      b = toOutput(st.map, seg.end) + AROUND_SECONDS;
+    }
+    play(root, Math.max(0, a), b, true);
+  }
+
+  document.addEventListener("review:edl", function (ev) {
+    var root = ev.target;
+    if (root && root.classList && root.classList.contains("review")) onEDL(root, ev.detail);
+  });
+
+  document.addEventListener("click", function (ev) {
+    var t = ev.target;
+    if (!t.closest) return;
+    var root = t.closest(".review");
+    if (!root) return;
+    var st = state(root);
+    if (t.closest(".preview-play")) {
+      if (st.playing) stop(st);
+      else play(root, null, null, false);
+    } else if (t.closest(".preview-mode")) {
+      setMode(st, t.closest(".preview-mode").dataset.mode);
+    } else if (t.closest(".review-around")) {
+      var row = t.closest(".review-list li");
+      if (row) around(root, Number(row.dataset.index));
+    }
+  });
+})();

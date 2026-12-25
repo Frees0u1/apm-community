@@ -98,8 +98,11 @@
       accept.type = "button";
       var reject = el("button", "Reject", "review-reject");
       reject.type = "button";
+      var around = el("button", "Play around", "review-around");
+      around.type = "button";
       li.appendChild(accept);
       li.appendChild(reject);
+      li.appendChild(around);
       list.appendChild(li);
     });
     root.querySelector(".review-empty").hidden = st.edl.segments.length > 0;
@@ -112,6 +115,8 @@
     // The ready handler draws the regions then.
     if (st.ws.getDuration() > 0) drawRegions(root, st);
     drawList(root, st);
+    // preview.js listens. It replaces its cuts from this EDL at once.
+    root.dispatchEvent(new CustomEvent("review:edl", { bubbles: true, detail: edl }));
   }
 
   // clearSelection removes the drag selection. Only the seg regions stay.
@@ -131,6 +136,7 @@
         root.querySelector(".review-list").replaceChildren();
         root.querySelector(".review-empty").hidden = true;
         st.regions.getRegions().forEach(function (reg) { reg.remove(); });
+        root.dispatchEvent(new CustomEvent("review:edl", { bubbles: true, detail: null }));
         return;
       }
       if (!r.ok) {
