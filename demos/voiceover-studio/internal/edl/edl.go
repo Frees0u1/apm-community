@@ -30,6 +30,14 @@ const (
 	ReasonFalseStart = "false-start"
 	// ReasonRetake is an earlier reading of a script line that the speaker read again.
 	ReasonRetake = "retake"
+	// ReasonManual is a cut that a person made in the review.
+	ReasonManual = "manual"
+)
+
+// Decision values of a Segment. An empty decision means that nobody reviewed the segment.
+const (
+	DecisionAccepted = "accepted"
+	DecisionRejected = "rejected"
 )
 
 // Segment is one edit on a part of the source recording. All times are
@@ -41,8 +49,11 @@ type Segment struct {
 	Keep       float64 `json:"keep,omitempty"` // target length, for ActionShorten only
 	Reason     string  `json:"reason"`
 	Confidence float64 `json:"confidence"` // 0 to 1
-	// Suggestion marks a segment that the render does not apply until a person accepts it.
+	// Suggestion marks a segment that the render does not apply until a person
+	// accepts it. It has no effect when Decision is set.
 	Suggestion bool `json:"suggestion"`
+	// Decision is the result of the review: "", DecisionAccepted or DecisionRejected.
+	Decision string `json:"decision,omitempty"`
 }
 
 // Settings are the detection settings that made an EDL.
@@ -96,6 +107,11 @@ func (e EDL) Validate() error {
 		if s.Confidence < 0 || s.Confidence > 1 {
 			return bad("confidence is outside 0 to 1")
 		}
+		switch s.Decision {
+		case "", DecisionAccepted, DecisionRejected:
+		default:
+			return bad("unknown decision " + fmt.Sprintf("%q", s.Decision))
+		}
 		switch s.Action {
 		case ActionCut:
 		case ActionShorten:
@@ -114,11 +130,13 @@ type Interval struct{ Start, End float64 }
 
 // Removed returns the source intervals that the edit takes out, in order.
 // A cut removes the whole segment. A shorten keeps Keep/2 at each edge and
-// removes the middle part. A suggestion is not applied. Call Validate first.
+// removes the middle part. A segment is applied when its decision is accepted,
+// or when it has no decision and is not a suggestion. A rejected segment is
+// never applied. Call Validate first.
 func (e EDL) Removed() []Interval {
 	var out []Interval
 	for _, s := range e.Segments {
-		if s.Suggestion {
+		if s.Decision == DecisionRejected || (s.Decision == "" && s.Suggestion) {
 			continue
 		}
 		switch s.Action {

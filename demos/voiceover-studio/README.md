@@ -44,6 +44,7 @@ Each segment of the edit decision list (EDL) has one of these reasons:
 | `filler` | `cut` | A known filler word (for example "um" or "嗯") in the speech-to-text result. The confidence is 0.9. It is not a suggestion. |
 | `false-start` | `cut` | A run of words that belongs to no line of the script. The confidence is 0.5. It is a suggestion. |
 | `retake` | `cut` | An earlier reading of a script line that the speaker read again. The last reading stays. The confidence is 0.8. It is not a suggestion. |
+| `manual` | `cut` | A cut that a person made in the review. The confidence is 1. It is not a suggestion. |
 
 The `align` package finds the `filler`, `false-start` and `retake` segments. The `Merge` function of the `edl` package adds them to the pause segments. An applied added segment (`filler`, `retake`) wins over each segment that it overlaps. A suggestion (`false-start`) never removes an applied segment: `Merge` clips it around the applied parts. Detection with speech-to-text is not part of the pause job yet.
 
@@ -56,6 +57,30 @@ The server has these routes for pauses:
 | `POST /projects/{id}/recordings/{rid}/pauses` | Start the job, or get the job that runs. |
 | `GET /projects/{id}/recordings/{rid}/pauses/events` | Server-sent events: `progress`, then `done` or `error`. A late client gets the current state first. |
 | `GET /projects/{id}/recordings/{rid}/edl.json` | The stored EDL. |
+| `POST /projects/{id}/recordings/{rid}/edl/decision` | Store the review decision of one segment. The JSON body is `{"index", "start", "decision"}`. `decision` is `accepted` or `rejected`. `start` must equal the `start` of the segment at `index`. |
+| `POST /projects/{id}/recordings/{rid}/edl/cut` | Add a manual cut. The JSON body is `{"start", "end"}`. The numbers are seconds in the source, with `0 <= start < end <= source_duration`. |
+
+## Review the EDL
+
+Each segment has an optional `decision`: `accepted` or `rejected`. A segment with no decision was not reviewed. The render uses this rule:
+
+- An `accepted` segment is applied, also when it is a suggestion.
+- A `rejected` segment is never applied, also when it is not a suggestion.
+- A segment with no decision is applied when it is not a suggestion.
+
+Both review routes return the new EDL as JSON. They have these replies:
+
+| Status | Cause |
+|---|---|
+| 400 | The body is not valid JSON, has an unknown field, or has an unknown `decision`. For a cut: `start` is not below `end`, or the range is outside `0` to `source_duration`. |
+| 404 | The recording or `edl.json` does not exist. |
+| 409 | A pause detection runs for the recording. For `decision`: `index` and `start` do not match a segment. Load the EDL again and retry. |
+| 413 | The body is larger than 4 KiB. |
+| 422 | The stored EDL is not valid. |
+
+A manual cut uses `Merge`. It wins over each segment that it overlaps and trims that segment to the parts outside the cut. A trimmed part keeps its `decision`. The indexes of the segments can change after a cut, so send the `start` with each decision. A review has no way to clear a decision. A new detection replaces `edl.json` and removes all decisions and manual cuts.
+
+The server changes `edl.json` under one lock for each recording. The detection job saves its result under the same lock.
 
 ## Render and download
 
@@ -65,7 +90,7 @@ The server has these routes for pauses:
 
 The server renders `master.wav` with `ffmpeg`:
 
-1. It keeps the parts of the source that the EDL does not remove. It applies the accepted segments only. A suggestion (for example a filler candidate) stays in the audio.
+1. It keeps the parts of the source that the EDL does not remove. It applies the segments that the rule in "Review the EDL" selects. A suggestion with no `accepted` decision (for example a filler candidate) stays in the audio.
 2. It joins the kept parts with a short crossfade at each cut. The length is `render.crossfade_ms`. A kept part that is shorter than twice the crossfade joins with a plain cut, because `ffmpeg` cannot crossfade it.
 3. It normalizes the loudness to `render.target_lufs` with one `loudnorm` pass. The true peak limit is -1.5 dB.
 4. It writes a 48 kHz mono 16-bit WAV file. It encodes the WAV file as an MP3 file (192 kbit/s).
@@ -103,7 +128,7 @@ The server keeps all data as files in the data directory (`data_dir`, default `d
 - `project.json` holds the name, the script and the list of recordings.
 - `original.*` is the upload without changes.
 - `master.wav` is the converted file: 48 kHz, mono, 16-bit PCM.
-- `edl.json` is the edit decision list. It holds the source duration, the detection settings and the segments. All times are seconds in the source. The optional list `missing_lines` holds the script lines that the speaker did not read. Each entry has the line `index` (from 0) and the `text`. A new detection replaces the file.
+- `edl.json` is the edit decision list. It holds the source duration, the detection settings and the segments. All times are seconds in the source. The optional list `missing_lines` holds the script lines that the speaker did not read. Each entry has the line `index` (from 0) and the `text`. Each segment can have a `decision` (see "Review the EDL"). A new detection replaces the file.
 - `render.json` holds the render settings, the source and output durations, the creation time and the recording that made the render first.
 - `audio.wav` and `audio.mp3` are the rendered files. The server writes a render into a temporary folder and renames the folder when it is complete, so a half-written render is never visible.
 - Each `<id>`, `<rid>` and `<render_id>` is 16 lowercase hexadecimal characters. The server refuses other values.

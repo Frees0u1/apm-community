@@ -205,7 +205,9 @@ func (s *Server) runDetection(j *job, pid, rid, file string) {
 	}
 	b, err := json.MarshalIndent(e, "", "  ")
 	if err == nil {
+		unlock := s.lockEDL(pid, rid)
 		err = s.store.SaveEDL(pid, rid, b)
+		unlock()
 	}
 	if err != nil {
 		log.Printf("save edl %s/%s: %v", pid, rid, err)
