@@ -108,8 +108,17 @@
   function show(root, st, edl) {
     st.edl = edl;
     root.querySelector(".review-hint").hidden = true;
-    drawRegions(root, st);
+    // Before the audio is decoded the duration is 0, and a region would clamp to 0-0.
+    // The ready handler draws the regions then.
+    if (st.ws.getDuration() > 0) drawRegions(root, st);
     drawList(root, st);
+  }
+
+  // clearSelection removes the drag selection. Only the seg regions stay.
+  function clearSelection(st) {
+    st.regions.getRegions().forEach(function (r) {
+      if (r.id.indexOf(SEG_PREFIX) !== 0) r.remove();
+    });
   }
 
   // loadEDL gets edl.json. A 404 means that no detection ran yet.
@@ -135,7 +144,7 @@
 
   // send posts one JSON request. It redraws from the reply. On a 409 it shows the
   // server message and loads the EDL again. It never retries.
-  function send(root, url, body) {
+  function send(root, url, body, isCut) {
     var st = panels.get(root);
     if (st.busy) return;
     st.busy = true;
@@ -149,6 +158,8 @@
       if (r.ok) {
         return r.json().then(function (edl) {
           show(root, st, edl);
+          // The new manual cut is in the reply, so the selection has done its job.
+          if (isCut) clearSelection(st);
           setStatus(root, "Saved", false);
         });
       }
@@ -193,6 +204,10 @@
       plugins: [regions]
     });
     st.ws = ws;
+    // Regions need the duration of the audio, so draw them when the audio is ready.
+    ws.on("ready", function () {
+      if (st.edl) drawRegions(root, st);
+    });
     ws.on("error", function (err) {
       setStatus(root, "The waveform could not load: " + (err && err.message ? err.message : "error"), true);
     });
@@ -224,7 +239,15 @@
         setStatus(root, "Drag on the waveform to select a range first", true);
         return;
       }
-      send(root, root.dataset.cut, { start: sel.start, end: sel.end });
+      // The browser duration can be a little longer than source_duration, and the
+      // server refuses a range outside the recording. Clamp to the EDL first.
+      var start = Math.max(0, sel.start);
+      var end = st.edl ? Math.min(st.edl.source_duration, sel.end) : sel.end;
+      if (!st.edl || !(start < end)) {
+        setStatus(root, "The selection is outside the recording", true);
+        return;
+      }
+      send(root, root.dataset.cut, { start: start, end: end }, true);
       return;
     }
     var row = t.closest(".review-list li");
