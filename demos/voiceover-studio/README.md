@@ -41,6 +41,11 @@ Each segment of the edit decision list (EDL) has one of these reasons:
 | `trailing-silence` | `cut` | Silence at the end of the recording. |
 | `pause` | `shorten` | A silence of at least `min_pause_ms` inside the recording. The edit keeps `keep_pause_ms` of it. |
 | `filler-candidate` | `cut` | A short voiced part (under 0.4 s) between two pauses. It is a suggestion with a confidence of 0.3 or less. The edit does not apply it. |
+| `filler` | `cut` | A known filler word (for example "um" or "嗯") in the speech-to-text result. The confidence is 0.9. It is not a suggestion. |
+| `false-start` | `cut` | A run of words that belongs to no line of the script. The confidence is 0.5. It is a suggestion. |
+| `retake` | `cut` | An earlier reading of a script line that the speaker read again. The last reading stays. The confidence is 0.8. It is not a suggestion. |
+
+The `align` package finds the `filler`, `false-start` and `retake` segments. The `Merge` function of the `edl` package adds them to the pause segments. An added segment wins over a pause segment that it overlaps. Detection with speech-to-text is not part of the pause job yet.
 
 Only one job runs for each recording. A second start returns the job that runs. The server runs at most two jobs at the same time. A job stops after 10 minutes.
 
@@ -66,7 +71,7 @@ The server keeps all data as files in the data directory (`data_dir`, default `d
 - `project.json` holds the name, the script and the list of recordings.
 - `original.*` is the upload without changes.
 - `master.wav` is the converted file: 48 kHz, mono, 16-bit PCM.
-- `edl.json` is the edit decision list. It holds the source duration, the detection settings and the segments. All times are seconds in the source. A new detection replaces the file.
+- `edl.json` is the edit decision list. It holds the source duration, the detection settings and the segments. All times are seconds in the source. The optional list `missing_lines` holds the script lines that the speaker did not read. Each entry has the line `index` (from 0) and the `text`. A new detection replaces the file.
 - Each `<id>` and `<rid>` is 16 lowercase hexadecimal characters. The server refuses other values.
 
 ## Check
@@ -170,7 +175,8 @@ The page checks the LLM server after it loads. If no server answers, or `llm.pro
 - `internal/provider`: the ASR and LLM interfaces and the factory.
 - `internal/store`: the file store for projects and recordings.
 - `internal/pipeline`: the conversion to the master WAV file with `ffmpeg`, `ffprobe` checks and pause detection.
-- `internal/edl`: the EDL model, its validation and the time map between the source and the edited result.
+- `internal/edl`: the EDL model, its validation, `Merge` and the time map between the source and the edited result.
+- `internal/align`: the comparison of timed speech-to-text words with the script. It finds readings, filler words, false starts, retakes and missing lines.
 - `prompts`: the embedded prompt files of the LLM tasks.
 - `web`: the embedded templates and static files.
 

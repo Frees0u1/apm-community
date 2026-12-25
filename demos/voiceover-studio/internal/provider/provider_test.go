@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,6 +37,35 @@ func TestNewASR(t *testing.T) {
 				t.Fatalf("fake gave %v, %v", w, err)
 			}
 		})
+	}
+}
+
+func TestFakeASRWords(t *testing.T) {
+	ctx := context.Background()
+	p, err := NewASR(NameFake)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := p.Transcribe(ctx, "x.wav")
+	if err != nil || len(w) != 2 || w[0].Text != "hello" || w[1].Text != "world" {
+		t.Fatalf("NewASR(fake) gave %v, %v", w, err)
+	}
+
+	words, err := LoadWords(strings.NewReader(`[{"text":"hi","start":0.1,"end":0.4},{"text":"there","start":0.5,"end":0.9}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := FakeASR{Words: words}.Transcribe(ctx, "x.wav")
+	if err != nil || len(got) != 2 || got[0] != (Word{"hi", 0.1, 0.4}) || got[1].Text != "there" {
+		t.Fatalf("FakeASR with words gave %v, %v", got, err)
+	}
+	// An empty, non-nil list is a real answer: no words.
+	got, err = FakeASR{Words: []Word{}}.Transcribe(ctx, "x.wav")
+	if err != nil || len(got) != 0 {
+		t.Fatalf("FakeASR with an empty list gave %v, %v", got, err)
+	}
+	if _, err := LoadWords(strings.NewReader(`{"text":"x"}`)); err == nil {
+		t.Fatal("LoadWords accepted an object")
 	}
 }
 
