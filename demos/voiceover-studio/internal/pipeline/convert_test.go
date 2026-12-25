@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -66,6 +67,29 @@ func TestToMaster(t *testing.T) {
 				t.Errorf("duration %v, source %v", got.Duration, want.Duration)
 			}
 		})
+	}
+}
+
+// A text file that names another file must not be read as a playlist.
+func TestToMasterRejectsDisguisedInput(t *testing.T) {
+	ffmpeg, _ := tools(t)
+	dir := t.TempDir()
+	secret := filepath.Join(dir, "secret.wav")
+	makeSample(t, ffmpeg, secret, "pcm_s16le")
+	src := filepath.Join(dir, "original.webm")
+	if err := os.WriteFile(src, []byte("ffconcat version 1.0\nfile '"+secret+"'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(dir, "master.wav")
+	if err := ToMaster(context.Background(), ffmpeg, src, dst); err == nil {
+		t.Fatal("want error for a concat file named .webm")
+	}
+}
+
+func TestToMasterUnknownExtension(t *testing.T) {
+	ffmpeg, _ := tools(t)
+	if err := ToMaster(context.Background(), ffmpeg, "x.txt", "y.wav"); err == nil {
+		t.Fatal("want error")
 	}
 }
 

@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -16,16 +18,31 @@ const (
 	MasterChannels = 1
 )
 
+// inputFormats maps the extension of an original to its ffmpeg demuxer.
+var inputFormats = map[string]string{
+	".webm": "matroska,webm",
+	".mp4":  "mov,mp4,m4a,3gp,3g2,mj2",
+	".ogg":  "ogg",
+}
+
 // convertTimeout limits one ffmpeg run.
 const convertTimeout = 2 * time.Minute
 
 // ToMaster converts src (webm/opus or mp4/aac) to a 48 kHz mono 16-bit WAV at dst.
 // ffmpeg runs without a shell. A failed run removes nothing: the caller cleans up.
+//
+// The upload is untrusted. The file extension picks the input demuxer, so a
+// playlist or concat file cannot pass as audio, and only the file protocol is
+// allowed, so ffmpeg cannot open other files or URLs named inside the input.
 func ToMaster(ctx context.Context, ffmpegPath, src, dst string) error {
+	format, ok := inputFormats[strings.ToLower(filepath.Ext(src))]
+	if !ok {
+		return fmt.Errorf("unsupported input extension %q", filepath.Ext(src))
+	}
 	ctx, cancel := context.WithTimeout(ctx, convertTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, ffmpegPath,
-		"-nostdin", "-y", "-i", src,
+		"-nostdin", "-y", "-protocol_whitelist", "file", "-f", format, "-i", src,
 		"-vn", "-ac", strconv.Itoa(MasterChannels), "-ar", strconv.Itoa(MasterRate),
 		"-c:a", "pcm_s16le", dst)
 	var out bytes.Buffer
