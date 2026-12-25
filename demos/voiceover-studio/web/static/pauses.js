@@ -79,6 +79,8 @@
     es.addEventListener("done", function (ev) {
       showResult(result, JSON.parse(ev.data));
       end("Done", false);
+      // The review panel of this recording listens for this event and loads the new EDL.
+      root.dispatchEvent(new CustomEvent("pauses:done", { bubbles: true }));
     });
     es.addEventListener("error", function (ev) {
       // A named error event carries data. A dropped connection has none.

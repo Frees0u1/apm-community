@@ -82,6 +82,31 @@ A manual cut uses `Merge`. It wins over each segment that it overlaps and trims 
 
 The server changes `edl.json` under one lock for each recording. The detection job saves its result under the same lock.
 
+### Review on the page
+
+Each recording on the project page has a review panel. To use it:
+
+1. Select **Find pauses** and wait for the result. The panel opens when the detection ends.
+2. To open the panel later, select **Review**. The page loads the waveform only then, so a page with many recordings stays fast. If the recording has no `edl.json`, the panel shows a hint and no regions.
+3. Read the colors. Each segment is a region on the waveform and a row in the list below it:
+
+| Color | Meaning |
+|---|---|
+| Red | Cut. The render applies it. |
+| Orange | Shortened pause. The render shortens the pause. |
+| Purple | Suggestion with no decision. The render keeps the audio. |
+| Gray | Rejected. The render keeps the audio. |
+| Green | Manual cut. |
+
+An accepted segment has the color of its action.
+
+4. Select **Accept** or **Reject** in a row. The page sends the `index`, `start`, `end` and `decision` of the segment, as it read them from the last EDL reply.
+5. To cut a range, drag on the waveform. Then select **Cut selection**. The page sends the `start` and `end` of the range as a manual cut. A new drag replaces the old selection. You cannot drag or resize an existing region.
+
+After each reply, the panel redraws from the EDL in the reply. When you open the panel after a page reload, it shows the saved decisions and manual cuts.
+
+If the server replies with status 409, the panel shows the message from the server and loads the EDL again. Check the new list, then repeat your action. A 409 means that a detection runs, or that the segment changed. When a new detection ends, the panel loads the new EDL. The new EDL has no decisions and no manual cuts.
+
 ## Level 1: speech-to-text with whisper.cpp
 
 Level 0 finds pauses only. Level 1 also finds filler words, false starts and retakes. It needs a script in the project and the [whisper.cpp](https://github.com/ggml-org/whisper.cpp) command line tool. To set it up:
@@ -285,7 +310,7 @@ The page checks the LLM server after it loads. If no server answers, or `llm.pro
 - `internal/edl`: the EDL model, its validation, `Merge` and the time map between the source and the edited result.
 - `internal/align`: the comparison of timed speech-to-text words with the script. It finds readings, filler words, false starts, retakes and missing lines.
 - `prompts`: the embedded prompt files of the LLM tasks.
-- `web`: the embedded templates and static files.
+- `web`: the embedded templates and static files. `web/static/vendor/wavesurfer` holds wavesurfer.js 7.12.12 and its regions plugin. They are the unchanged upstream builds. The license is BSD-3-Clause (the `LICENSE` file is in the same folder). The `VERSION` file names the version. The page loads no file from a CDN.
 
 ## Requirements
 
