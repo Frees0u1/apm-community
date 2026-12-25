@@ -18,6 +18,10 @@ const (
 	MasterChannels = 1
 )
 
+// maxSeconds limits the length of a master file (one hour, about 345 MB).
+// A longer upload is cut, so a tiny upload cannot fill the disk.
+var maxSeconds = 3600
+
 // inputFormats maps the extension of an original to its ffmpeg demuxer.
 var inputFormats = map[string]string{
 	".webm": "matroska,webm",
@@ -42,9 +46,9 @@ func ToMaster(ctx context.Context, ffmpegPath, src, dst string) error {
 	ctx, cancel := context.WithTimeout(ctx, convertTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, ffmpegPath,
-		"-nostdin", "-y", "-protocol_whitelist", "file", "-f", format, "-i", src,
+		"-nostdin", "-y", "-protocol_whitelist", "file", "-f", format, "-i", "file:"+src,
 		"-vn", "-ac", strconv.Itoa(MasterChannels), "-ar", strconv.Itoa(MasterRate),
-		"-c:a", "pcm_s16le", dst)
+		"-t", strconv.Itoa(maxSeconds), "-c:a", "pcm_s16le", "-f", "wav", "file:"+dst)
 	var out bytes.Buffer
 	cmd.Stderr = &out
 	if err := cmd.Run(); err != nil {

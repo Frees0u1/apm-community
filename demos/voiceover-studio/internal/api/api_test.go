@@ -136,6 +136,25 @@ func TestCreateProjectAndList(t *testing.T) {
 	}
 }
 
+// A server-side failure returns 500 and a fixed text, without the data folder path.
+func TestCreateProjectServerError(t *testing.T) {
+	e := newEnv(t)
+	root := filepath.Join(e.data, "projects")
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.postForm("/projects", url.Values{"name": {"A"}})
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), e.data) {
+		t.Errorf("body leaks the data folder: %s", rec.Body)
+	}
+}
+
 func TestSaveScriptAndPage(t *testing.T) {
 	e := newEnv(t)
 	id := e.newProject(t, "A")

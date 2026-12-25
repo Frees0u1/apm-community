@@ -86,6 +86,46 @@ func TestToMasterRejectsDisguisedInput(t *testing.T) {
 	}
 }
 
+// A colon in a folder name must not read as a protocol name.
+func TestToMasterColonInPath(t *testing.T) {
+	ffmpeg, ffprobe := tools(t)
+	dir := filepath.Join(t.TempDir(), "takes:2026")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(dir, "original.webm")
+	dst := filepath.Join(dir, "master.wav")
+	makeSample(t, ffmpeg, src, "libopus")
+	if err := ToMaster(context.Background(), ffmpeg, src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Probe(context.Background(), ffprobe, dst); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The master file is cut at the length limit.
+func TestToMasterLengthLimit(t *testing.T) {
+	ffmpeg, ffprobe := tools(t)
+	old := maxSeconds
+	maxSeconds = 1
+	defer func() { maxSeconds = old }()
+	dir := t.TempDir()
+	src := filepath.Join(dir, "original.webm")
+	dst := filepath.Join(dir, "master.wav")
+	makeSample(t, ffmpeg, src, "libopus") // 1.5 s
+	if err := ToMaster(context.Background(), ffmpeg, src, dst); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Probe(context.Background(), ffprobe, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Duration > 1100*time.Millisecond {
+		t.Errorf("duration = %v, want at most 1 s", got.Duration)
+	}
+}
+
 func TestToMasterUnknownExtension(t *testing.T) {
 	ffmpeg, _ := tools(t)
 	if err := ToMaster(context.Background(), ffmpeg, "x.txt", "y.wav"); err == nil {

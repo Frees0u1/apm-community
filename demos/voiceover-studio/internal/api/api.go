@@ -107,8 +107,13 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, err := s.store.Create(r.PostFormValue("name"))
-	if err != nil {
+	if errors.Is(err, store.ErrInvalidName) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		// The error text can hold the data folder path: keep it off the wire.
+		http.Error(w, "create failed", http.StatusInternalServerError)
 		return
 	}
 	http.Redirect(w, r, "/projects/"+p.ID, http.StatusSeeOther)

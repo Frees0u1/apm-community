@@ -22,6 +22,9 @@ import (
 // ErrNotFound means the project or recording does not exist, or the ID is malformed.
 var ErrNotFound = errors.New("not found")
 
+// ErrInvalidName means the project name fails the checks of Create.
+var ErrInvalidName = errors.New("invalid name")
+
 var idPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 // ValidID reports whether id is a well-formed ID.
@@ -80,10 +83,10 @@ func (s *Store) RecordingDir(pid, rid string) (string, error) {
 func (s *Store) Create(name string) (Project, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return Project{}, errors.New("name is empty")
+		return Project{}, fmt.Errorf("%w: name is empty", ErrInvalidName)
 	}
 	if len(name) > 200 {
-		return Project{}, errors.New("name is too long")
+		return Project{}, fmt.Errorf("%w: name is too long", ErrInvalidName)
 	}
 	id, err := newID()
 	if err != nil {
@@ -207,6 +210,12 @@ func (s *Store) write(p Project) error {
 	}
 	name := tmp.Name()
 	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		os.Remove(name)
+		return err
+	}
+	// Sync before the rename, so a power loss cannot leave an empty project.json.
+	if err := tmp.Sync(); err != nil {
 		tmp.Close()
 		os.Remove(name)
 		return err
