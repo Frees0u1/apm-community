@@ -129,6 +129,14 @@ func TestReviewInvalidInput(t *testing.T) {
 	}
 }
 
+func TestReviewBodyTooLarge(t *testing.T) {
+	e, _, pid, rid := renderEnv(t)
+	body := `{"start":1,"end":2,"pad":"` + strings.Repeat("x", 5<<10) + `"}`
+	if rec := e.reviewPost(pid, rid, "cut", body); rec.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("status = %d, want 413", rec.Code)
+	}
+}
+
 func TestReviewMissingAndInvalidEDL(t *testing.T) {
 	e := newEnv(t)
 	pid, rid := e.recording(t)
