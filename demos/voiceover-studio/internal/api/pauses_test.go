@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"voiceover-studio/internal/edl"
+	"voiceover-studio/internal/provider"
 )
 
 // fakeEDL is the result of the fake detector: one shortened pause.
@@ -467,5 +469,165 @@ func TestProjectPageHasFindPauses(t *testing.T) {
 	}
 	if rec := e.do(httptest.NewRequest("GET", "/static/pauses.js", nil)); rec.Code != http.StatusOK {
 		t.Errorf("pauses.js status = %d", rec.Code)
+	}
+}
+
+// countingASR counts the calls and returns fixed words or an error.
+type countingASR struct {
+	calls atomic.Int32
+	words []provider.Word
+	err   error
+}
+
+func (c *countingASR) Transcribe(context.Context, string) ([]provider.Word, error) {
+	c.calls.Add(1)
+	return c.words, c.err
+}
+
+// level1 makes a server with a fake detector and the given ASR. It starts the
+// detection of a recording whose project has script, and returns the summary
+// of the finished job and the stored EDL.
+func (e *env) level1(t *testing.T, name string, asr provider.ASR, script string) (PauseSummary, edl.EDL) {
+	t.Helper()
+	pid, rid := e.recording(t)
+	if script != "" {
+		if _, err := e.st.SaveScript(pid, script); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.srv.asr, e.srv.asrP = name, asr
+	e.srv.detect = func(_ context.Context, _ string, progress func(float64)) (edl.EDL, error) {
+		progress(1)
+		return fakeEDL(), nil
+	}
+	rec := e.do(httptest.NewRequest("POST", "/projects/"+pid+"/recordings/"+rid+"/pauses", nil))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("start = %d", rec.Code)
+	}
+	j := e.srv.jobs.get(jobKey(pid, rid))
+	wait(t, "job end", func() bool { st, _ := j.snapshot(); return st.State != stateRunning })
+	st, _ := j.snapshot()
+	if st.State != stateDone {
+		t.Fatalf("job state = %s (%s)", st.State, st.Err)
+	}
+	b, err := e.st.LoadEDL(pid, rid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got edl.EDL
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	return *st.Result, got
+}
+
+func storedWords(t *testing.T) ([]provider.Word, string) {
+	t.Helper()
+	dir := filepath.Join("..", "align", "testdata")
+	f, err := os.Open(filepath.Join(dir, "en_words.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	words, err := provider.LoadWords(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script, err := os.ReadFile(filepath.Join(dir, "en_script.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return words, string(script)
+}
+
+// AC-2: the job merges the segments and missing lines of the alignment.
+func TestDetectionWithASRMergesAlignment(t *testing.T) {
+	words, script := storedWords(t)
+	asr := &countingASR{words: words}
+	sum, saved := newEnv(t).level1(t, provider.NameFake, asr, script)
+	if asr.calls.Load() != 1 {
+		t.Fatalf("asr calls = %d", asr.calls.Load())
+	}
+	for _, reason := range []string{edl.ReasonFiller, edl.ReasonRetake} {
+		if sum.ByReason[reason] == 0 {
+			t.Errorf("by_reason lacks %s: %v", reason, sum.ByReason)
+		}
+	}
+	if sum.ByReason[edl.ReasonPause] == 0 {
+		t.Errorf("the pause segment is gone: %v", sum.ByReason)
+	}
+	total := 0
+	for _, n := range sum.ByReason {
+		total += n
+	}
+	if total != sum.Segments {
+		t.Errorf("by_reason sums to %d, segments = %d", total, sum.Segments)
+	}
+	if len(sum.MissingLines) != 1 || sum.MissingLines[0].Index != 3 {
+		t.Errorf("missing lines = %+v", sum.MissingLines)
+	}
+	if sum.ASRError != "" {
+		t.Errorf("asr_error = %q", sum.ASRError)
+	}
+	// The stored file holds the same merged result.
+	if len(saved.MissingLines) != 1 || len(saved.Segments) != sum.Segments {
+		t.Errorf("saved edl: %d segments, missing %+v", len(saved.Segments), saved.MissingLines)
+	}
+	if err := saved.Validate(); err != nil {
+		t.Error(err)
+	}
+	reasons := map[string]bool{}
+	for _, s := range saved.Segments {
+		reasons[s.Reason] = true
+	}
+	if !reasons[edl.ReasonFiller] || !reasons[edl.ReasonRetake] {
+		t.Errorf("saved reasons = %v", reasons)
+	}
+}
+
+// AC-3: a failing ASR keeps the pause EDL and sets asr_error. The text holds no detail.
+func TestDetectionASRFailureKeepsPauses(t *testing.T) {
+	asr := &countingASR{err: errors.New("whisper-cli: exit 3: /private/path/model.bin not found")}
+	sum, saved := newEnv(t).level1(t, provider.NameFake, asr, "Hello there.")
+	if asr.calls.Load() != 1 {
+		t.Fatalf("asr calls = %d", asr.calls.Load())
+	}
+	if sum.ASRError == "" {
+		t.Fatal("asr_error is empty")
+	}
+	if strings.Contains(sum.ASRError, "private") || strings.Contains(sum.ASRError, "whisper-cli") {
+		t.Errorf("asr_error leaks detail: %q", sum.ASRError)
+	}
+	if !reflect.DeepEqual(saved.Segments, fakeEDL().Segments) || len(saved.MissingLines) != 0 {
+		t.Errorf("saved edl is not the pause EDL: %+v", saved)
+	}
+	if sum.Segments != 2 || sum.ByReason[edl.ReasonPause] != 1 {
+		t.Errorf("summary = %+v", sum)
+	}
+}
+
+// AC-4: level 0 makes no ASR call.
+func TestDetectionWithoutASRCall(t *testing.T) {
+	words, script := storedWords(t)
+	tests := []struct {
+		name   string
+		asr    string
+		script string
+	}{
+		{"provider none", provider.NameNone, script},
+		{"empty script", provider.NameFake, ""},
+		{"blank script", provider.NameFake, " \n\t\n"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			asr := &countingASR{words: words}
+			sum, saved := newEnv(t).level1(t, tc.asr, asr, tc.script)
+			if n := asr.calls.Load(); n != 0 {
+				t.Errorf("asr calls = %d", n)
+			}
+			if !reflect.DeepEqual(saved.Segments, fakeEDL().Segments) || sum.ASRError != "" || len(sum.MissingLines) != 0 {
+				t.Errorf("result changed: %+v", sum)
+			}
+		})
 	}
 }

@@ -22,7 +22,7 @@ func TestNewASR(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p, err := NewASR(tc.name)
+			p, err := NewASR(ASROptions{Name: tc.name})
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("factory err = %v", err)
 			}
@@ -42,7 +42,7 @@ func TestNewASR(t *testing.T) {
 
 func TestFakeASRWords(t *testing.T) {
 	ctx := context.Background()
-	p, err := NewASR(NameFake)
+	p, err := NewASR(ASROptions{Name: NameFake})
 	if err != nil {
 		t.Fatal(err)
 	}

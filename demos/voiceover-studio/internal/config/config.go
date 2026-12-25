@@ -16,9 +16,18 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// Provider names one provider implementation.
-type Provider struct {
+// ASR holds the settings of the speech-to-text provider.
+type ASR struct {
 	Provider string `toml:"provider"`
+	// Binary is the whisper.cpp command. A bare name is looked up on PATH.
+	// An empty value selects the default "whisper-cli".
+	Binary string `toml:"binary"`
+	// Model is the whisper.cpp model file. Load requires it for whisper_cpp.
+	Model string `toml:"model"`
+	// Language is a language code such as "en", or "auto". Empty selects "auto".
+	Language string `toml:"language"`
+	// Prompt is an optional text that guides the recognizer.
+	Prompt string `toml:"prompt"`
 }
 
 // LLM holds the settings of the language model provider.
@@ -50,11 +59,11 @@ type Pauses struct {
 
 // Config holds all settings.
 type Config struct {
-	Addr    string   `toml:"addr"`
-	DataDir string   `toml:"data_dir"`
-	ASR     Provider `toml:"asr"`
-	LLM     LLM      `toml:"llm"`
-	Pauses  Pauses   `toml:"pauses"`
+	Addr    string `toml:"addr"`
+	DataDir string `toml:"data_dir"`
+	ASR     ASR    `toml:"asr"`
+	LLM     LLM    `toml:"llm"`
+	Pauses  Pauses `toml:"pauses"`
 }
 
 // Environment variable names. All carry the prefix VOICEOVER_STUDIO_.
@@ -62,6 +71,10 @@ const (
 	EnvAddr        = "VOICEOVER_STUDIO_ADDR"
 	EnvDataDir     = "VOICEOVER_STUDIO_DATA_DIR"
 	EnvASR         = "VOICEOVER_STUDIO_ASR_PROVIDER"
+	EnvASRBinary   = "VOICEOVER_STUDIO_ASR_BINARY"
+	EnvASRModel    = "VOICEOVER_STUDIO_ASR_MODEL"
+	EnvASRLanguage = "VOICEOVER_STUDIO_ASR_LANGUAGE"
+	EnvASRPrompt   = "VOICEOVER_STUDIO_ASR_PROMPT"
 	EnvLLM         = "VOICEOVER_STUDIO_LLM_PROVIDER"
 	EnvLLMBaseURL  = "VOICEOVER_STUDIO_LLM_BASE_URL"
 	EnvLLMModel    = "VOICEOVER_STUDIO_LLM_MODEL"
@@ -98,6 +111,13 @@ func Load(defaults []byte, localPath string, getenv func(string) string) (Config
 	override(&c.Addr, getenv(EnvAddr))
 	override(&c.DataDir, getenv(EnvDataDir))
 	override(&c.ASR.Provider, getenv(EnvASR))
+	override(&c.ASR.Binary, getenv(EnvASRBinary))
+	override(&c.ASR.Model, getenv(EnvASRModel))
+	override(&c.ASR.Language, getenv(EnvASRLanguage))
+	override(&c.ASR.Prompt, getenv(EnvASRPrompt))
+	if c.ASR.Provider == "whisper_cpp" && c.ASR.Model == "" {
+		return Config{}, fmt.Errorf("asr.model is required when asr.provider is whisper_cpp (or set %s)", EnvASRModel)
+	}
 	override(&c.LLM.Provider, getenv(EnvLLM))
 	override(&c.LLM.BaseURL, getenv(EnvLLMBaseURL))
 	override(&c.LLM.Model, getenv(EnvLLMModel))

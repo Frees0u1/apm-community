@@ -3,7 +3,16 @@ addr = "127.0.0.1:8080"
 data_dir = "data"
 
 [asr]
+# "none" is level 0 (pauses only). "whisper_cpp" is level 1 (fillers, false starts, retakes).
 provider = "none"
+# The whisper.cpp command. A bare name is looked up on PATH.
+binary = "whisper-cli"
+# The whisper.cpp model file. Required when provider is "whisper_cpp". Set it in config.local.toml.
+model = ""
+# A language code such as "en" or "zh". Empty means automatic detection.
+language = ""
+# Optional text that guides the recognizer, for example names in the script.
+prompt = ""
 
 [llm]
 provider = "openai_compatible"
