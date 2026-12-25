@@ -11,6 +11,7 @@ import (
 	voiceoverstudio "voiceover-studio"
 	"voiceover-studio/internal/api"
 	"voiceover-studio/internal/config"
+	"voiceover-studio/internal/edl"
 	"voiceover-studio/internal/provider"
 	"voiceover-studio/internal/store"
 	"voiceover-studio/web"
@@ -45,7 +46,17 @@ func run() error {
 		log.Printf("warning: ffmpeg not found on PATH; recording uploads are off")
 		ffmpeg = ""
 	}
-	srv, err := api.New(web.FS, cfg.ASR.Provider, cfg.LLM.Provider, st, ffmpeg)
+	// Pause detection needs ffprobe too. Without it, the Find pauses button returns an error.
+	ffprobe, err := exec.LookPath("ffprobe")
+	if err != nil {
+		log.Printf("warning: ffprobe not found on PATH; pause detection is off")
+		ffprobe = ""
+	}
+	srv, err := api.New(web.FS, cfg.ASR.Provider, cfg.LLM.Provider, st, ffmpeg, ffprobe, edl.Settings{
+		MinPauseMS:  cfg.Pauses.MinPauseMS,
+		KeepPauseMS: cfg.Pauses.KeepPauseMS,
+		ThresholdDB: cfg.Pauses.ThresholdDB,
+	})
 	if err != nil {
 		return err
 	}

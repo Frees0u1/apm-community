@@ -1,5 +1,5 @@
 // Package pipeline holds the audio processing steps.
 //
-// For now it converts an upload to the master WAV file. Pause detection
-// follows in issue #11.
+// It converts an upload to the master WAV file (ToMaster), reads file
+// properties (Probe) and finds long pauses in the master file (Detect).
 package pipeline

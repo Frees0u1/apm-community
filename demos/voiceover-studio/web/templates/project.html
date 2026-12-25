@@ -3,6 +3,14 @@
   <li>
     <span class="muted">{{.Created.Format "2006-01-02 15:04:05"}} UTC</span>
     <audio controls preload="none" src="/projects/{{$.ID}}/recordings/{{.ID}}/master.wav"></audio>
+    <div class="pauses" data-start="/projects/{{$.ID}}/recordings/{{.ID}}/pauses" data-events="/projects/{{$.ID}}/recordings/{{.ID}}/pauses/events">
+      <div class="row">
+        <button type="button" class="pauses-btn">Find pauses</button>
+        <progress class="pauses-bar" max="1" value="0" hidden aria-label="Pause detection progress"></progress>
+        <span class="pauses-status muted" role="status"></span>
+      </div>
+      <div class="pauses-result" hidden></div>
+    </div>
   </li>
   {{else}}
   <li class="muted">No recordings yet.</li>
@@ -18,6 +26,7 @@
   <script src="/static/htmx.min.js" defer></script>
   <script src="/static/teleprompter.js" defer></script>
   <script src="/static/recorder.js" defer></script>
+  <script src="/static/pauses.js" defer></script>
 </head>
 <body>
   <main class="wide">

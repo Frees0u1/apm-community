@@ -1,0 +1,432 @@
+package api
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"voiceover-studio/internal/edl"
+)
+
+// fakeEDL is the result of the fake detector: one shortened pause.
+func fakeEDL() edl.EDL {
+	return edl.EDL{
+		Version: edl.Version, Source: 10,
+		Settings: edl.Settings{MinPauseMS: 700, KeepPauseMS: 300, ThresholdDB: -40},
+		Segments: []edl.Segment{
+			{Start: 2, End: 4, Action: edl.ActionShorten, Keep: 0.5, Reason: edl.ReasonPause, Confidence: 1},
+			{Start: 6, End: 6.2, Action: edl.ActionCut, Reason: edl.ReasonFillerCandidate, Confidence: 0.3, Suggestion: true},
+		},
+	}
+}
+
+// recording makes a project with one recording and returns the ids.
+func (e *env) recording(t *testing.T) (pid, rid string) {
+	t.Helper()
+	pid = e.newProject(t, "A")
+	if rec := e.do(uploadReq("/projects/"+pid+"/recordings", "audio/webm", []byte("data"))); rec.Code != http.StatusOK {
+		t.Fatalf("upload status = %d", rec.Code)
+	}
+	p, _ := e.st.Get(pid)
+	return pid, p.Recordings[0].ID
+}
+
+type sseEvent struct{ Name, Data string }
+
+// readEvents reads events from the stream until it ends or the test times out.
+func readEvents(t *testing.T, resp *http.Response) []sseEvent {
+	t.Helper()
+	var out []sseEvent
+	var cur sseEvent
+	sc := bufio.NewScanner(resp.Body)
+	for sc.Scan() {
+		line := sc.Text()
+		switch {
+		case strings.HasPrefix(line, "event: "):
+			cur.Name = strings.TrimPrefix(line, "event: ")
+		case strings.HasPrefix(line, "data: "):
+			cur.Data = strings.TrimPrefix(line, "data: ")
+		case line == "" && cur.Name != "":
+			out = append(out, cur)
+			cur = sseEvent{}
+		}
+	}
+	return out
+}
+
+func post(t *testing.T, url string) *http.Response {
+	t.Helper()
+	resp, err := http.Post(url, "application/x-www-form-urlencoded", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func wait(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timeout: %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// AC-7: start, stream progress then done, store the EDL.
+func TestPausesJobAndEvents(t *testing.T) {
+	e := newEnv(t)
+	pid, rid := e.recording(t)
+	release := make(chan struct{})
+	started := make(chan struct{})
+	e.srv.detect = func(_ context.Context, file string, progress func(float64)) (edl.EDL, error) {
+		if filepath.Base(file) != "master.wav" {
+			t.Errorf("detector got %s", file)
+		}
+		progress(0.25)
+		close(started)
+		<-release
+		progress(0.75)
+		return fakeEDL(), nil
+	}
+	ts := httptest.NewServer(e.h)
+	defer ts.Close()
+	base := ts.URL + "/projects/" + pid + "/recordings/" + rid
+
+	// No EDL and no job yet.
+	if resp, _ := http.Get(base + "/edl.json"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("edl before detection = %d", resp.StatusCode)
+	}
+	if resp, _ := http.Get(base + "/pauses/events"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("events without a job = %d", resp.StatusCode)
+	}
+
+	resp := post(t, base+"/pauses")
+	var body struct {
+		Started bool
+		State   string
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted || !body.Started || body.State != "running" {
+		t.Fatalf("start = %d %+v", resp.StatusCode, body)
+	}
+	<-started
+
+	ev, err := http.Get(base + "/pauses/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ev.Body.Close()
+	if ct := ev.Header.Get("Content-Type"); ct != "text/event-stream" {
+		t.Errorf("content type = %q", ct)
+	}
+	go func() { time.Sleep(50 * time.Millisecond); close(release) }()
+	events := readEvents(t, ev)
+	if len(events) < 2 {
+		t.Fatalf("events = %+v", events)
+	}
+	if events[0].Name != "progress" || !strings.Contains(events[0].Data, `"progress":0.25`) {
+		t.Errorf("first event = %+v (a late subscriber gets the current state first)", events[0])
+	}
+	last := events[len(events)-1]
+	if last.Name != "done" {
+		t.Fatalf("last event = %+v", last)
+	}
+	for _, x := range events[:len(events)-1] {
+		if x.Name != "progress" {
+			t.Errorf("event before done = %+v", x)
+		}
+	}
+	var sum PauseSummary
+	if err := json.Unmarshal([]byte(last.Data), &sum); err != nil {
+		t.Fatal(err)
+	}
+	// Removed: shorten 2..4 keeping 0.5 removes 1.5 s. The suggestion is not counted.
+	if sum.Segments != 2 || sum.Suggestions != 1 || sum.RemovedSeconds != 1.5 || sum.SourceSeconds != 10 || sum.OutputSeconds != 8.5 {
+		t.Errorf("summary = %+v", sum)
+	}
+
+	// The EDL is stored and served.
+	resp, err = http.Get(base + "/edl.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var got edl.EDL
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "application/json" {
+		t.Fatalf("edl.json = %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil || len(got.Segments) != 2 {
+		t.Fatalf("edl = %+v, %v", got, err)
+	}
+
+	// A subscriber that joins after the end gets done at once.
+	ev2, err := http.Get(base + "/pauses/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ev2.Body.Close()
+	if late := readEvents(t, ev2); len(late) != 1 || late[0].Name != "done" {
+		t.Errorf("late events = %+v", late)
+	}
+}
+
+// AC-7: a second start while a job runs does not start a second detector.
+func TestPausesSecondStartDoesNotRunTwice(t *testing.T) {
+	e := newEnv(t)
+	pid, rid := e.recording(t)
+	var calls atomic.Int32
+	release := make(chan struct{})
+	e.srv.detect = func(context.Context, string, func(float64)) (edl.EDL, error) {
+		calls.Add(1)
+		<-release
+		return fakeEDL(), nil
+	}
+	ts := httptest.NewServer(e.h)
+	defer ts.Close()
+	url := ts.URL + "/projects/" + pid + "/recordings/" + rid + "/pauses"
+
+	const n = 8
+	var wg sync.WaitGroup
+	var startedCount atomic.Int32
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			resp := post(t, url)
+			defer resp.Body.Close()
+			var body struct{ Started bool }
+			_ = json.NewDecoder(resp.Body).Decode(&body)
+			if resp.StatusCode != http.StatusAccepted {
+				t.Errorf("status = %d", resp.StatusCode)
+			}
+			if body.Started {
+				startedCount.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if startedCount.Load() != 1 {
+		t.Errorf("%d requests started a job, want 1", startedCount.Load())
+	}
+	wait(t, "detector call", func() bool { return calls.Load() >= 1 })
+	close(release)
+	wait(t, "job end", func() bool {
+		st, _ := e.srv.jobs.get(jobKey(pid, rid)).snapshot()
+		return st.State == stateDone
+	})
+	if calls.Load() != 1 {
+		t.Errorf("detector ran %d times, want 1", calls.Load())
+	}
+
+	// After the end, a new start runs a new job.
+	e.srv.detect = func(context.Context, string, func(float64)) (edl.EDL, error) {
+		calls.Add(1)
+		return fakeEDL(), nil
+	}
+	resp := post(t, url)
+	resp.Body.Close()
+	wait(t, "second job", func() bool { return calls.Load() == 2 })
+}
+
+// A client that leaves does not stop the job, and the stream handler ends.
+func TestPausesClientDisconnect(t *testing.T) {
+	e := newEnv(t)
+	pid, rid := e.recording(t)
+	release := make(chan struct{})
+	e.srv.detect = func(ctx context.Context, _ string, progress func(float64)) (edl.EDL, error) {
+		progress(0.5)
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return edl.EDL{}, ctx.Err()
+		}
+		return fakeEDL(), nil
+	}
+	ts := httptest.NewServer(e.h)
+	defer ts.Close()
+	base := ts.URL + "/projects/" + pid + "/recordings/" + rid
+	post(t, base+"/pauses").Body.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	req, _ := http.NewRequestWithContext(ctx, "GET", base+"/pauses/events", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	br := bufio.NewReader(resp.Body)
+	if line, _ := br.ReadString('\n'); !strings.HasPrefix(line, "event: progress") {
+		t.Fatalf("first line = %q", line)
+	}
+	cancel()
+	resp.Body.Close()
+
+	// The server closes the connection: ts.Close waits for all handlers.
+	// The job still finishes.
+	close(release)
+	wait(t, "job end", func() bool {
+		st, _ := e.srv.jobs.get(jobKey(pid, rid)).snapshot()
+		return st.State == stateDone
+	})
+	done := make(chan struct{})
+	go func() { ts.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a handler did not end after the client left")
+	}
+}
+
+func TestPausesDetectorError(t *testing.T) {
+	e := newEnv(t)
+	pid, rid := e.recording(t)
+	e.srv.detect = func(context.Context, string, func(float64)) (edl.EDL, error) {
+		return edl.EDL{}, errors.New("secret path " + e.data)
+	}
+	ts := httptest.NewServer(e.h)
+	defer ts.Close()
+	base := ts.URL + "/projects/" + pid + "/recordings/" + rid
+	post(t, base+"/pauses").Body.Close()
+	wait(t, "job end", func() bool {
+		st, _ := e.srv.jobs.get(jobKey(pid, rid)).snapshot()
+		return st.State == stateError
+	})
+	ev, err := http.Get(base + "/pauses/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ev.Body.Close()
+	events := readEvents(t, ev)
+	if len(events) != 1 || events[0].Name != "error" {
+		t.Fatalf("events = %+v", events)
+	}
+	if strings.Contains(events[0].Data, e.data) {
+		t.Errorf("error event leaks the data folder: %s", events[0].Data)
+	}
+	if resp, _ := http.Get(base + "/edl.json"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("edl after an error = %d", resp.StatusCode)
+	}
+}
+
+func TestPausesDetectorPanic(t *testing.T) {
+	e := newEnv(t)
+	pid, rid := e.recording(t)
+	e.srv.detect = func(context.Context, string, func(float64)) (edl.EDL, error) { panic("boom") }
+	ts := httptest.NewServer(e.h)
+	defer ts.Close()
+	post(t, ts.URL+"/projects/"+pid+"/recordings/"+rid+"/pauses").Body.Close()
+	wait(t, "job end", func() bool {
+		st, _ := e.srv.jobs.get(jobKey(pid, rid)).snapshot()
+		return st.State == stateError
+	})
+	// The slot is free again.
+	if len(e.srv.jobs.slot) != 0 {
+		wait(t, "slot release", func() bool { return len(e.srv.jobs.slot) == 0 })
+	}
+}
+
+func TestPausesRefusals(t *testing.T) {
+	e := newEnv(t)
+	pid, rid := e.recording(t)
+	e.srv.detect = func(context.Context, string, func(float64)) (edl.EDL, error) { return fakeEDL(), nil }
+
+	for _, bad := range []string{"not-an-id", "0123456789abcdef", "ABCDEF0123456789"} {
+		if rec := e.do(httptest.NewRequest("POST", "/projects/"+pid+"/recordings/"+bad+"/pauses", nil)); rec.Code != http.StatusNotFound {
+			t.Errorf("start with rid %q = %d", bad, rec.Code)
+		}
+		if rec := e.do(httptest.NewRequest("GET", "/projects/"+pid+"/recordings/"+bad+"/pauses/events", nil)); rec.Code != http.StatusNotFound {
+			t.Errorf("events with rid %q = %d", bad, rec.Code)
+		}
+		if rec := e.do(httptest.NewRequest("GET", "/projects/"+pid+"/recordings/"+bad+"/edl.json", nil)); rec.Code != http.StatusNotFound {
+			t.Errorf("edl with rid %q = %d", bad, rec.Code)
+		}
+		if rec := e.do(httptest.NewRequest("POST", "/projects/"+bad+"/recordings/"+rid+"/pauses", nil)); rec.Code != http.StatusNotFound {
+			t.Errorf("start with pid %q = %d", bad, rec.Code)
+		}
+	}
+
+	e.srv.detect = nil
+	if rec := e.do(httptest.NewRequest("POST", "/projects/"+pid+"/recordings/"+rid+"/pauses", nil)); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("start without ffprobe = %d", rec.Code)
+	}
+}
+
+// The server limit: more running jobs than slots return 503.
+func TestPausesServerLimit(t *testing.T) {
+	e := newEnv(t)
+	release := make(chan struct{})
+	e.srv.detect = func(context.Context, string, func(float64)) (edl.EDL, error) {
+		<-release
+		return fakeEDL(), nil
+	}
+	defer close(release)
+	var codes []int
+	for i := 0; i < maxJobs+1; i++ {
+		pid, rid := e.recording(t)
+		rec := e.do(httptest.NewRequest("POST", "/projects/"+pid+"/recordings/"+rid+"/pauses", nil))
+		codes = append(codes, rec.Code)
+	}
+	for i, c := range codes {
+		want := http.StatusAccepted
+		if i == maxJobs {
+			want = http.StatusServiceUnavailable
+		}
+		if c != want {
+			t.Errorf("start %d = %d, want %d", i, c, want)
+		}
+	}
+}
+
+// AC-6 at the API level: detection leaves master.wav and the original unchanged.
+func TestPausesLeaveFilesUnchanged(t *testing.T) {
+	e := newEnv(t)
+	pid, rid := e.recording(t)
+	dir := filepath.Join(e.data, "projects", pid, "recordings", rid)
+	sum := func() [2][32]byte {
+		var out [2][32]byte
+		for i, n := range []string{"master.wav", "original.webm"} {
+			b, err := os.ReadFile(filepath.Join(dir, n))
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[i] = sha256.Sum256(b)
+		}
+		return out
+	}
+	before := sum()
+	e.srv.detect = func(context.Context, string, func(float64)) (edl.EDL, error) { return fakeEDL(), nil }
+	ts := httptest.NewServer(e.h)
+	defer ts.Close()
+	post(t, ts.URL+"/projects/"+pid+"/recordings/"+rid+"/pauses").Body.Close()
+	wait(t, "edl file", func() bool { _, err := os.Stat(filepath.Join(dir, "edl.json")); return err == nil })
+	if sum() != before {
+		t.Error("detection changed master.wav or the original")
+	}
+}
+
+func TestProjectPageHasFindPauses(t *testing.T) {
+	e := newEnv(t)
+	pid, rid := e.recording(t)
+	page := e.do(httptest.NewRequest("GET", "/projects/"+pid, nil)).Body.String()
+	for _, want := range []string{"Find pauses", "/projects/" + pid + "/recordings/" + rid + "/pauses", "/static/pauses.js"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page misses %q", want)
+		}
+	}
+	if rec := e.do(httptest.NewRequest("GET", "/static/pauses.js", nil)); rec.Code != http.StatusOK {
+		t.Errorf("pauses.js status = %d", rec.Code)
+	}
+}

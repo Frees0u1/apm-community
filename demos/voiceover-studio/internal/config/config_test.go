@@ -9,7 +9,10 @@ import (
 	voiceoverstudio "voiceover-studio"
 )
 
-const defaults = "addr = \"127.0.0.1:1\"\ndata_dir = \"d\"\n[asr]\nprovider = \"none\"\n[llm]\nprovider = \"none\"\n"
+const defaults = "addr = \"127.0.0.1:1\"\ndata_dir = \"d\"\n[asr]\nprovider = \"none\"\n[llm]\nprovider = \"none\"\n" +
+	"[pauses]\nmin_pause_ms = 700\nkeep_pause_ms = 300\nthreshold_db = -40\n"
+
+var defaultPauses = Pauses{MinPauseMS: 700, KeepPauseMS: 300, ThresholdDB: -40}
 
 func writeLocal(t *testing.T, body string) string {
 	t.Helper()
@@ -53,9 +56,78 @@ func TestLoadPrecedence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := Config{Addr: tc.wantAddr, DataDir: tc.wantData, ASR: Provider{tc.wantASR}, LLM: Provider{tc.wantLLM}}
+			want := Config{Addr: tc.wantAddr, DataDir: tc.wantData, ASR: Provider{tc.wantASR}, LLM: Provider{tc.wantLLM}, Pauses: defaultPauses}
 			if c != want {
 				t.Errorf("got %+v, want %+v", c, want)
+			}
+		})
+	}
+}
+
+// AC-8: defaults, then the local file, then the environment.
+func TestLoadPausesPrecedence(t *testing.T) {
+	const local = "[pauses]\nmin_pause_ms = 900\nthreshold_db = -35.5\n"
+	env := map[string]string{EnvMinPauseMS: "1000", EnvKeepPauseMS: "200", EnvThresholdDB: "-50"}
+	tests := []struct {
+		name  string
+		local string
+		env   map[string]string
+		want  Pauses
+	}{
+		{"defaults only", "", nil, defaultPauses},
+		{"local over defaults", local, nil, Pauses{900, 300, -35.5}},
+		{"env over local", local, env, Pauses{1000, 200, -50}},
+		{"env over defaults", "", env, Pauses{1000, 200, -50}},
+		{"one env value", local, map[string]string{EnvKeepPauseMS: "100"}, Pauses{900, 100, -35.5}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			loc := filepath.Join(t.TempDir(), "absent.toml")
+			if tc.local != "" {
+				loc = writeLocal(t, tc.local)
+			}
+			c, err := Load([]byte(defaults), loc, func(k string) string { return tc.env[k] })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Pauses != tc.want {
+				t.Errorf("got %+v, want %+v", c.Pauses, tc.want)
+			}
+		})
+	}
+}
+
+// AC-8: a bad value stops the start.
+func TestLoadPausesInvalid(t *testing.T) {
+	tests := []struct {
+		name  string
+		local string
+		env   map[string]string
+		want  string
+	}{
+		{"keep equals min", "[pauses]\nkeep_pause_ms = 700\n", nil, "keep_pause_ms"},
+		{"keep above min", "", map[string]string{EnvKeepPauseMS: "800"}, "keep_pause_ms"},
+		{"min zero", "[pauses]\nmin_pause_ms = 0\n", nil, "min_pause_ms"},
+		{"min negative", "", map[string]string{EnvMinPauseMS: "-5"}, "min_pause_ms"},
+		{"keep zero", "[pauses]\nkeep_pause_ms = 0\n", nil, "keep_pause_ms"},
+		{"threshold positive", "[pauses]\nthreshold_db = 3\n", nil, "threshold_db"},
+		{"threshold zero", "", map[string]string{EnvThresholdDB: "0"}, "threshold_db"},
+		{"threshold too low", "[pauses]\nthreshold_db = -500\n", nil, "threshold_db"},
+		{"env not a number", "", map[string]string{EnvMinPauseMS: "abc"}, EnvMinPauseMS},
+		{"env not a float", "", map[string]string{EnvThresholdDB: "loud"}, EnvThresholdDB},
+		{"env nan", "", map[string]string{EnvThresholdDB: "NaN"}, EnvThresholdDB},
+		{"wrong type in file", "[pauses]\nmin_pause_ms = \"x\"\n", nil, "min_pause_ms"},
+		{"unknown pauses key", "[pauses]\nmin_pause = 5\n", nil, "pauses.min_pause"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			loc := filepath.Join(t.TempDir(), "absent.toml")
+			if tc.local != "" {
+				loc = writeLocal(t, tc.local)
+			}
+			_, err := Load([]byte(defaults), loc, func(k string) string { return tc.env[k] })
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to name %q", err, tc.want)
 			}
 		})
 	}
@@ -95,7 +167,7 @@ func TestShippedDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Addr == "" || c.ASR.Provider != "none" || c.LLM.Provider != "none" {
+	if c.Addr == "" || c.ASR.Provider != "none" || c.LLM.Provider != "none" || c.Pauses != defaultPauses {
 		t.Errorf("got %+v", c)
 	}
 }

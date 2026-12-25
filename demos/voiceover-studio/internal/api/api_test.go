@@ -13,7 +13,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"voiceover-studio/internal/edl"
 	"voiceover-studio/internal/store"
 	"voiceover-studio/web"
 )
@@ -41,11 +43,23 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(web.FS, "none", "fake", st, "ffmpeg")
+	s, err := New(web.FS, "none", "fake", st, "ffmpeg", "ffprobe", edl.Settings{MinPauseMS: 700, KeepPauseMS: 300, ThresholdDB: -40})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.convert = fakeConvert
+	// A background job writes into the data folder. Wait for the jobs before
+	// the folder goes away.
+	t.Cleanup(func() {
+		deadline := time.Now().Add(5 * time.Second)
+		for len(s.jobs.slot) != 0 {
+			if time.Now().After(deadline) {
+				t.Error("a detection job did not end")
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	})
 	return &env{srv: s, h: s.Handler(), st: st, data: data}
 }
 
