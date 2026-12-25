@@ -175,6 +175,9 @@ func TestAlignEdgeCases(t *testing.T) {
 		if res := Align("The quick brown fox jumps", words, Options{MinRatio: 0.7}); len(res.Missing) != 1 {
 			t.Fatalf("MinRatio 0.7 rejects 3 of 5: %+v", res)
 		}
+		if res := Align("Hello", []provider.Word{w("hello", 0)}, Options{MinTokens: 2}); len(res.Missing) != 1 {
+			t.Fatalf("MinTokens 2 rejects a one-token reading: %+v", res)
+		}
 		res := Align("Hello", []provider.Word{w("um", 0), w("hello", 1)}, Options{Fillers: []string{"hello"}})
 		if len(res.Segments) != 1 || res.Segments[0].Reason != edl.ReasonFalseStart {
 			t.Fatalf("custom fillers: %+v", res)
