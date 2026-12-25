@@ -75,6 +75,20 @@ func FilterGraph(kept []edl.Interval, s RenderSettings) (graph string, crossfade
 	return b.String(), crossfades, nil
 }
 
+// RenderedSeconds returns the length of the rendered audio in seconds: the sum
+// of the kept intervals minus one crossfade for each join that uses a crossfade.
+func RenderedSeconds(kept []edl.Interval, s RenderSettings) float64 {
+	_, crossfades, err := FilterGraph(kept, s)
+	if err != nil {
+		return 0
+	}
+	total := 0.0
+	for _, k := range kept {
+		total += k.End - k.Start
+	}
+	return total - float64(crossfades)*float64(s.CrossfadeMS)/1000
+}
+
 // Render cuts the kept intervals out of the master file and writes the result
 // as a 48 kHz mono 16-bit WAV file at outWAV. It does not change the master file.
 //
@@ -146,7 +160,10 @@ func EncodeMP3(ctx context.Context, ffmpegPath, wav, mp3 string) error {
 	var errb bytes.Buffer
 	cmd.Stderr = &errb
 	if err := cmd.Run(); err != nil {
-		if strings.Contains(errb.String(), "libmp3lame") {
+		// The word libmp3lame is also in the normal stream map line, so match
+		// only the messages that ffmpeg prints when the encoder is missing.
+		msg := errb.String()
+		if strings.Contains(msg, "Unknown encoder 'libmp3lame'") || strings.Contains(msg, "Encoder (codec mp3) not found") {
 			return ErrNoMP3Encoder
 		}
 		return fmt.Errorf("ffmpeg: %w: %s", err, tail(errb.String(), 400))

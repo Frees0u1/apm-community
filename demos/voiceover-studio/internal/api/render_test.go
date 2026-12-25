@@ -382,6 +382,35 @@ func TestRenderRefusals(t *testing.T) {
 	})
 }
 
+// The "After" value is the length of the file: each crossfade join takes off one crossfade.
+func TestRenderAfterDurationCountsCrossfades(t *testing.T) {
+	e, _, pid, rid := renderEnv(t)
+	// 100 cuts of 0.5 s in a source of 200 s: 150 s are kept in 101 pieces, so 100 crossfade joins.
+	d := edl.EDL{Version: edl.Version, Source: 200}
+	for i := 0; i < 100; i++ {
+		d.Segments = append(d.Segments, edl.Segment{
+			Start: float64(2*i) + 1, End: float64(2*i) + 1.5,
+			Action: edl.ActionCut, Reason: edl.ReasonPause, Confidence: 1,
+		})
+	}
+	saveEDL(t, e, pid, rid, d)
+	rec := e.renderPost(pid, rid)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	// The sum of the kept parts is 150 s (2:30.0). The file is 100 x 20 ms = 2 s shorter.
+	if body := rec.Body.String(); !strings.Contains(body, "Before 3:20.0") || !strings.Contains(body, "After 2:28.0") {
+		t.Errorf("fragment: %s", body)
+	}
+	r, _, err := e.st.LoadRender(pid, renderID(t, rec.Body.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.OutputSeconds < 147.999 || r.OutputSeconds > 148.001 {
+		t.Errorf("stored output seconds = %v, want 148", r.OutputSeconds)
+	}
+}
+
 // A render error that names the encoder is safe to show.
 func TestRenderNoMP3EncoderMessage(t *testing.T) {
 	e, f, pid, rid := renderEnv(t)

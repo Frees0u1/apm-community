@@ -68,6 +68,20 @@ func TestFilterGraphJoins(t *testing.T) {
 	}
 }
 
+func TestRenderedSeconds(t *testing.T) {
+	// 3.03 s kept. The 0.03 s piece joins with concat, the other two joins crossfade.
+	kept := ivs([2]float64{0, 1}, [2]float64{2, 2.03}, [2]float64{3, 4}, [2]float64{5, 6})
+	if got := RenderedSeconds(kept, testRender); !near(got, 3.03-2*0.02, 1e-9) {
+		t.Errorf("got %v, want %v", got, 3.03-2*0.02)
+	}
+	if got := RenderedSeconds(ivs([2]float64{1, 5}), testRender); got != 4 {
+		t.Errorf("one interval: got %v, want 4", got)
+	}
+	if got := RenderedSeconds(nil, testRender); got != 0 {
+		t.Errorf("no interval: got %v, want 0", got)
+	}
+}
+
 func TestFilterGraphInvalid(t *testing.T) {
 	if _, _, err := FilterGraph(nil, testRender); err == nil {
 		t.Error("want an error for no interval")
@@ -109,6 +123,10 @@ func TestRenderDurationAndRate(t *testing.T) {
 	// Each crossfade shortens the result by its own length.
 	if got := info.Duration.Seconds(); !near(got, sum-joins*d, 0.03) {
 		t.Errorf("duration = %v, want about %v", got, sum-joins*d)
+	}
+	// The number that the page shows is the real length of the file.
+	if got, want := info.Duration.Seconds(), RenderedSeconds(kept, testRender); !near(got, want, 0.01) {
+		t.Errorf("duration = %v, RenderedSeconds = %v", got, want)
 	}
 	if info.SampleRate != 48000 || info.Channels != 1 {
 		t.Errorf("format = %d Hz, %d channels; want 48000 Hz, 1 channel", info.SampleRate, info.Channels)
@@ -294,15 +312,34 @@ func TestRenderFlagFallback(t *testing.T) {
 	}
 }
 
-// A fake ffmpeg that has no libmp3lame gives the clear error.
+// A fake ffmpeg that has no libmp3lame gives the clear error. Another failure
+// does not, even when ffmpeg prints the name libmp3lame in its stream map line.
 func TestEncodeMP3NoEncoder(t *testing.T) {
-	fake := filepath.Join(t.TempDir(), "ffmpeg")
-	script := "#!/bin/sh\necho \"Unknown encoder 'libmp3lame'\" >&2\nexit 1\n"
-	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
+	const streamMap = "Stream #0:0 -> #0:0 (pcm_s16le (native) -> mp3 (libmp3lame))"
+	tests := []struct {
+		name   string
+		stderr string
+		want   bool
+	}{
+		{"unknown encoder", "Unknown encoder 'libmp3lame'", true},
+		{"encoder not found", "Encoder (codec mp3) not found for output stream #0:0", true},
+		{"disk full", streamMap + "\nError writing trailer: No space left on device", false},
+		{"write error", streamMap + "\nav_interleaved_write_frame(): Input/output error", false},
 	}
-	err := EncodeMP3(context.Background(), fake, "in.wav", "out.mp3")
-	if !errors.Is(err, ErrNoMP3Encoder) {
-		t.Errorf("err = %v, want ErrNoMP3Encoder", err)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := filepath.Join(t.TempDir(), "ffmpeg")
+			script := "#!/bin/sh\ncat >&2 <<'EOF'\n" + tc.stderr + "\nEOF\nexit 1\n"
+			if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			err := EncodeMP3(context.Background(), fake, "in.wav", "out.mp3")
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if got := errors.Is(err, ErrNoMP3Encoder); got != tc.want {
+				t.Errorf("errors.Is(ErrNoMP3Encoder) = %v, want %v (err: %v)", got, tc.want, err)
+			}
+		})
 	}
 }

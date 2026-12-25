@@ -31,7 +31,7 @@ const (
 	defaultRenderTimeout = 10 * time.Minute
 	// renderFormat is the version of the render. Change it when the render
 	// changes, so old stored renders are not used again.
-	renderFormat = 1
+	renderFormat = 2
 )
 
 // Renderer renders the kept intervals of the master file. It writes
@@ -165,8 +165,7 @@ func (s *Server) renderRecording(w http.ResponseWriter, r *http.Request) {
 		s.renderFail(w, http.StatusUnprocessableEntity, "The stored edit list is not valid. Find pauses again.")
 		return
 	}
-	m := e.Map()
-	kept := m.Kept()
+	kept := e.Map().Kept()
 	if len(kept) == 0 {
 		s.renderFail(w, http.StatusUnprocessableEntity, "The edit removes the whole recording.")
 		return
@@ -177,7 +176,8 @@ func (s *Server) renderRecording(w http.ResponseWriter, r *http.Request) {
 		s.renderFail(w, http.StatusInternalServerError, "The server could not read the recording.")
 		return
 	}
-	rend, err := s.makeRender(pid, rid, key, file, kept, e.Source, m.OutputDuration())
+	// The crossfades make the file shorter than the sum of the kept parts.
+	rend, err := s.makeRender(pid, rid, key, file, kept, e.Source, pipeline.RenderedSeconds(kept, s.renderSettings))
 	switch {
 	case errors.Is(err, errRenderBusy):
 		s.renderFail(w, http.StatusServiceUnavailable, "Too many renders are running. Try again later.")

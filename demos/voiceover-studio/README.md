@@ -70,7 +70,7 @@ The server renders `master.wav` with `ffmpeg`:
 3. It normalizes the loudness to `render.target_lufs` with one `loudnorm` pass. The true peak limit is -1.5 dB.
 4. It writes a 48 kHz mono 16-bit WAV file. It encodes the WAV file as an MP3 file (192 kbit/s).
 
-Each crossfade overlaps the two parts, so the result is shorter than the sum of the kept parts by one crossfade for each join.
+Each crossfade overlaps the two parts, so the result is shorter than the sum of the kept parts by one crossfade for each join that uses a crossfade. The duration "After" on the page includes this difference, so it matches the length of the audio file.
 
 Each render is one version. Its ID (`render_id`) is the first 16 hexadecimal characters of a SHA-256 hash over these items: the bytes of `master.wav`, the kept intervals, the render settings and a render format number. A second request with the same key returns the stored render and does not start `ffmpeg`. A change to the EDL or to a render setting gives a new version. The old versions stay on disk. The server never deletes them.
 
