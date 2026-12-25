@@ -4,7 +4,7 @@
 
 1. Open an issue that describes the demo: its goal, its stack and what it shows about APM.
 2. Put the demo in `demos/<name>/`, with its own `README.md` that tells how to run and check it.
-3. A Python demo is a uv workspace member: a `pyproject.toml` with a `src/` package and `tests/`. The root `pyproject.toml` holds the shared ruff and pytest settings.
+3. A Python demo is a uv workspace member: a `pyproject.toml` with a `src/` package and `tests/`. Add `demos/<name>` to `members` in the root `pyproject.toml`. Run `uv lock` and commit `uv.lock`. The root `pyproject.toml` holds the shared ruff and pytest settings.
 4. Add one row to each of the 3 demo tables: `README.md`, `README.zh-CN.md` and `demos/README.md`.
 5. Do not commit build output (`dist/`) or secrets.
 
