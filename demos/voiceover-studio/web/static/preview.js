@@ -158,9 +158,21 @@
   }
 
   function stopNodes(st) {
+    // A hard stop in the middle of the wave makes a click. Each piece fades to 0
+    // over the crossfade time first, and its nodes disconnect when it ends.
+    var now = ctx ? ctx.currentTime : 0;
+    var xf = crossfadeSeconds();
     st.nodes.forEach(function (n) {
-      try { n.stop(); } catch (e) { /* the node never started */ }
-      n.disconnect();
+      n.src.onended = function () {
+        n.src.disconnect();
+        n.gain.disconnect();
+      };
+      try {
+        n.gain.gain.cancelScheduledValues(now);
+        n.gain.gain.setValueAtTime(n.gain.gain.value, now);
+        n.gain.gain.linearRampToValueAtTime(0, now + xf);
+        n.src.stop(now + xf);
+      } catch (e) { /* the node already ended */ }
     });
     st.nodes = [];
     if (st.raf) cancelAnimationFrame(st.raf);
@@ -231,7 +243,7 @@
       src.connect(gain);
       gain.connect(ctx.destination);
       src.start(at, p.offset, p.dur);
-      st.nodes.push(src);
+      st.nodes.push({ src: src, gain: gain });
     });
     st.playing = true;
     active = st;

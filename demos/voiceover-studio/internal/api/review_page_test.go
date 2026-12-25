@@ -63,6 +63,18 @@ func TestPreviewMakesOneRequest(t *testing.T) {
 	}
 }
 
+// A stop in the middle of the wave clicks. Every stop must come after a fade to 0.
+func TestPreviewStopsWithFade(t *testing.T) {
+	e := newEnv(t)
+	js := e.do(httptest.NewRequest("GET", "/static/preview.js", nil)).Body.String()
+	if strings.Contains(js, ".stop()") {
+		t.Error("preview.js stops a node at once with .stop()")
+	}
+	if !strings.Contains(js, "linearRampToValueAtTime(0, now + xf)") || !strings.Contains(js, ".stop(now + xf)") {
+		t.Error("preview.js does not fade a node to 0 before it stops it")
+	}
+}
+
 func TestReviewStaticFiles(t *testing.T) {
 	e := newEnv(t)
 	for _, f := range []string{
