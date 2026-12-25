@@ -108,3 +108,49 @@ func TestRecordingDirRejectsBadIDs(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestSaveLoadEDL(t *testing.T) {
+	s, _ := New(t.TempDir())
+	p, _ := s.Create("A")
+	rid, dir, err := s.NewRecordingID(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	master := filepath.Join(dir, "master.wav")
+	if err := os.WriteFile(master, []byte("audio"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.LoadEDL(p.ID, rid); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("before save: %v", err)
+	}
+	if err := s.SaveEDL(p.ID, rid, []byte(`{"a":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveEDL(p.ID, rid, []byte(`{"a":2}`)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.LoadEDL(p.ID, rid)
+	if err != nil || string(got) != `{"a":2}` {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if b, _ := os.ReadFile(master); string(b) != "audio" {
+		t.Errorf("master changed: %q", b)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 2 {
+		t.Errorf("want master.wav and edl.json only, got %v", entries)
+	}
+}
+
+func TestEDLRejectsBadIDsAndMissingRecording(t *testing.T) {
+	s, _ := New(t.TempDir())
+	p, _ := s.Create("A")
+	for _, rid := range []string{"../../etc", "zzzz", "0123456789abcdef"} {
+		if err := s.SaveEDL(p.ID, rid, []byte("x")); !errors.Is(err, ErrNotFound) {
+			t.Errorf("SaveEDL(%q) = %v", rid, err)
+		}
+		if _, err := s.LoadEDL(p.ID, rid); !errors.Is(err, ErrNotFound) {
+			t.Errorf("LoadEDL(%q) = %v", rid, err)
+		}
+	}
+}

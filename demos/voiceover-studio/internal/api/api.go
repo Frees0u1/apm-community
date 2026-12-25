@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"voiceover-studio/internal/edl"
 	"voiceover-studio/internal/pipeline"
 	"voiceover-studio/internal/provider"
 	"voiceover-studio/internal/store"
@@ -46,28 +47,37 @@ type Converter func(ctx context.Context, src, dst string) error
 
 // Server serves the pages. ASR and LLM are the configured provider names.
 type Server struct {
-	tmpl      *template.Template
-	web       fs.FS
-	asr       string
-	llm       string
-	llmP      provider.LLM
-	store     *store.Store
-	convert   Converter // nil when ffmpeg is missing
-	maxUpload int64
+	tmpl       *template.Template
+	web        fs.FS
+	asr        string
+	llm        string
+	llmP       provider.LLM
+	store      *store.Store
+	convert    Converter // nil when ffmpeg is missing
+	detect     Detector  // nil when ffmpeg or ffprobe is missing
+	jobs       *registry
+	jobTimeout time.Duration
+	maxUpload  int64
 }
 
 // New builds a Server from an FS that holds templates/ and static/. It makes
 // no call to the LLM.
 // ffmpegPath may be empty: the pages work and uploads return an error.
-func New(web fs.FS, asrName, llmName string, llm provider.LLM, st *store.Store, ffmpegPath string) (*Server, error) {
+// Pause detection needs ffmpegPath and ffprobePath. Without both, it returns an error.
+func New(web fs.FS, asrName, llmName string, llm provider.LLM, st *store.Store, ffmpegPath, ffprobePath string, pauses edl.Settings) (*Server, error) {
 	t, err := template.ParseFS(web, "templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
-	s := &Server{tmpl: t, web: web, asr: asrName, llm: llmName, llmP: llm, store: st, maxUpload: maxUpload}
+	s := &Server{tmpl: t, web: web, asr: asrName, llm: llmName, llmP: llm, store: st, maxUpload: maxUpload, jobs: newRegistry(maxJobs), jobTimeout: defaultJobTimeout}
 	if ffmpegPath != "" {
 		s.convert = func(ctx context.Context, src, dst string) error {
 			return pipeline.ToMaster(ctx, ffmpegPath, src, dst)
+		}
+		if ffprobePath != "" {
+			s.detect = func(ctx context.Context, file string, progress func(float64)) (edl.EDL, error) {
+				return pipeline.Detect(ctx, ffmpegPath, ffprobePath, file, pauses, progress)
+			}
 		}
 	}
 	return s, nil
@@ -87,6 +97,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /projects/{id}/polish/accept", s.polishAccept)
 	mux.HandleFunc("POST /projects/{id}/recordings", s.upload)
 	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/master.wav", s.master)
+	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/pauses", s.startPauses)
+	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/pauses/events", s.pauseEvents)
+	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/edl.json", s.edlJSON)
 	return mux
 }
 

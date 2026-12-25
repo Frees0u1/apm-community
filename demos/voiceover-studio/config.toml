@@ -14,3 +14,11 @@ timeout = "60s"
 
 # Optional: a model for one task. A task that is not here uses "model".
 [llm.models]
+
+[pauses]
+# A silence of at least this length is a pause.
+min_pause_ms = 700
+# A shortened pause keeps this length. It must be below min_pause_ms.
+keep_pause_ms = 300
+# Audio below this level is silence. The value is negative.
+threshold_db = -40

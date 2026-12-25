@@ -1,7 +1,7 @@
 // Package store keeps projects and recordings as files under the data folder.
 //
 // Layout: <data>/projects/<id>/project.json and
-// <data>/projects/<id>/recordings/<rid>/{original.*,master.wav}.
+// <data>/projects/<id>/recordings/<rid>/{original.*,master.wav,edl.json}.
 package store
 
 import (
@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -197,35 +198,81 @@ func (s *Store) read(id string) (Project, error) {
 	return p, nil
 }
 
+// maxEDL limits the size of a stored EDL file.
+const maxEDL = 16 << 20
+
+// SaveEDL stores the EDL of a recording as <rid>/edl.json. It never opens
+// master.wav or the original for writing.
+func (s *Store) SaveEDL(pid, rid string, b []byte) error {
+	dir, err := s.RecordingDir(pid, rid)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return ErrNotFound
+	}
+	return writeFileAtomic(dir, "edl.json", b)
+}
+
+// LoadEDL returns the stored EDL of a recording, or ErrNotFound.
+func (s *Store) LoadEDL(pid, rid string) ([]byte, error) {
+	dir, err := s.RecordingDir(pid, rid)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(filepath.Join(dir, "edl.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxEDL+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxEDL {
+		return nil, fmt.Errorf("edl.json is too large")
+	}
+	return b, nil
+}
+
 // write saves project.json through a temporary file and a rename.
 func (s *Store) write(p Project) error {
 	b, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
 		return err
 	}
-	dir := s.projectDir(p.ID)
-	tmp, err := os.CreateTemp(dir, "project-*.tmp")
+	return writeFileAtomic(s.projectDir(p.ID), "project.json", b)
+}
+
+// writeFileAtomic writes dir/name through a temporary file and a rename.
+func writeFileAtomic(dir, name string, b []byte) error {
+	tmp, err := os.CreateTemp(dir, name+"-*.tmp")
 	if err != nil {
 		return err
 	}
-	name := tmp.Name()
+	tmpName := tmp.Name()
 	if _, err := tmp.Write(b); err != nil {
 		tmp.Close()
-		os.Remove(name)
+		os.Remove(tmpName)
 		return err
 	}
-	// Sync before the rename, so a power loss cannot leave an empty project.json.
+	// Sync before the rename, so a power loss cannot leave an empty file.
 	if err := tmp.Sync(); err != nil {
 		tmp.Close()
-		os.Remove(name)
+		os.Remove(tmpName)
 		return err
 	}
 	if err := tmp.Close(); err != nil {
-		os.Remove(name)
+		os.Remove(tmpName)
 		return err
 	}
-	if err := os.Rename(name, filepath.Join(dir, "project.json")); err != nil {
-		os.Remove(name)
+	if err := os.Rename(tmpName, filepath.Join(dir, name)); err != nil {
+		os.Remove(tmpName)
 		return err
 	}
 	return nil

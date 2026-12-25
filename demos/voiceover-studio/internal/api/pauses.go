@@ -1,0 +1,299 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"voiceover-studio/internal/edl"
+	"voiceover-studio/internal/store"
+)
+
+const (
+	// maxJobs limits the pause detections that run at the same time on the server.
+	maxJobs = 2
+	// defaultJobTimeout limits one detection job. It is the only time limit of a run.
+	defaultJobTimeout = 10 * time.Minute
+	// heartbeat is the time between comment lines on an idle event stream.
+	heartbeat = 15 * time.Second
+)
+
+// Detector finds the pauses in the master file and returns the EDL.
+// progress gets values from 0 to 1.
+type Detector func(ctx context.Context, file string, progress func(float64)) (edl.EDL, error)
+
+// Job states.
+const (
+	stateRunning = "running"
+	stateDone    = "done"
+	stateError   = "error"
+)
+
+// PauseSummary is the result of a finished detection.
+type PauseSummary struct {
+	Segments       int           `json:"segments"`
+	Suggestions    int           `json:"suggestions"`
+	RemovedSeconds float64       `json:"removed_seconds"`
+	SourceSeconds  float64       `json:"source_seconds"`
+	OutputSeconds  float64       `json:"output_seconds"`
+	Items          []edl.Segment `json:"items"`
+}
+
+func summarize(e edl.EDL) PauseSummary {
+	m := e.Map()
+	sum := PauseSummary{
+		Segments:       len(e.Segments),
+		RemovedSeconds: m.RemovedTotal(),
+		SourceSeconds:  e.Source,
+		OutputSeconds:  m.OutputDuration(),
+		Items:          e.Segments,
+	}
+	for _, s := range e.Segments {
+		if s.Suggestion {
+			sum.Suggestions++
+		}
+	}
+	return sum
+}
+
+type jobState struct {
+	State    string
+	Progress float64
+	Err      string
+	Result   *PauseSummary
+}
+
+// job is one detection run. Subscribers read its state; they hold no state of their own,
+// so a subscriber that leaves cannot leak a goroutine or block the job.
+type job struct {
+	mu      sync.Mutex
+	st      jobState
+	changed chan struct{} // closed and replaced at each change
+}
+
+func newJob() *job {
+	return &job{st: jobState{State: stateRunning}, changed: make(chan struct{})}
+}
+
+func (j *job) update(f func(*jobState)) {
+	j.mu.Lock()
+	f(&j.st)
+	close(j.changed)
+	j.changed = make(chan struct{})
+	j.mu.Unlock()
+}
+
+// snapshot returns the current state and a channel that closes at the next change.
+func (j *job) snapshot() (jobState, <-chan struct{}) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.st, j.changed
+}
+
+var errBusy = errors.New("too many detections are running")
+
+// registry keeps one job for each recording and limits the number of running jobs.
+type registry struct {
+	mu   sync.Mutex
+	jobs map[string]*job
+	slot chan struct{}
+}
+
+func newRegistry(limit int) *registry {
+	return &registry{jobs: map[string]*job{}, slot: make(chan struct{}, limit)}
+}
+
+func (r *registry) get(key string) *job {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.jobs[key]
+}
+
+// start runs run in the background, unless a job for key is already running.
+// It returns the job and whether this call started it. A finished job for the
+// same key is replaced.
+func (r *registry) start(key string, run func(*job)) (*job, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if j := r.jobs[key]; j != nil {
+		if st, _ := j.snapshot(); st.State == stateRunning {
+			return j, false, nil
+		}
+	}
+	select {
+	case r.slot <- struct{}{}:
+	default:
+		return nil, false, errBusy
+	}
+	j := newJob()
+	r.jobs[key] = j
+	go func() {
+		defer func() { <-r.slot }()
+		defer func() {
+			if p := recover(); p != nil {
+				log.Printf("pause detection panic: %v", p)
+				j.update(func(s *jobState) { s.State, s.Err = stateError, "detection failed" })
+			}
+		}()
+		run(j)
+	}()
+	return j, true, nil
+}
+
+func jobKey(pid, rid string) string { return pid + "/" + rid }
+
+// recordingMaster returns the master file of the recording named in the URL.
+// It writes the error reply itself.
+func (s *Server) recordingMaster(w http.ResponseWriter, r *http.Request) (pid, rid, file string, ok bool) {
+	pid, rid = r.PathValue("id"), r.PathValue("rid")
+	dir, err := s.store.RecordingDir(pid, rid)
+	if err != nil {
+		http.NotFound(w, r)
+		return "", "", "", false
+	}
+	file = filepath.Join(dir, "master.wav")
+	if _, err := os.Stat(file); err != nil {
+		http.NotFound(w, r)
+		return "", "", "", false
+	}
+	return pid, rid, file, true
+}
+
+// startPauses starts a detection job for one recording, or reports the job that runs.
+func (s *Server) startPauses(w http.ResponseWriter, r *http.Request) {
+	pid, rid, file, ok := s.recordingMaster(w, r)
+	if !ok {
+		return
+	}
+	if s.detect == nil {
+		http.Error(w, "ffmpeg is not installed on the server", http.StatusServiceUnavailable)
+		return
+	}
+	j, started, err := s.jobs.start(jobKey(pid, rid), func(j *job) { s.runDetection(j, pid, rid, file) })
+	if errors.Is(err, errBusy) {
+		http.Error(w, "too many detections are running, try again later", http.StatusServiceUnavailable)
+		return
+	}
+	st, _ := j.snapshot()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(w).Encode(map[string]any{"started": started, "state": st.State})
+}
+
+// runDetection runs in the background. Its context does not depend on the request.
+func (s *Server) runDetection(j *job, pid, rid, file string) {
+	ctx, cancel := context.WithTimeout(context.Background(), s.jobTimeout)
+	defer cancel()
+	fail := func(msg string) { j.update(func(st *jobState) { st.State, st.Err = stateError, msg }) }
+
+	e, err := s.detect(ctx, file, func(p float64) { j.update(func(st *jobState) { st.Progress = p }) })
+	if err != nil {
+		log.Printf("pause detection %s/%s: %v", pid, rid, err)
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			fail("detection took too long")
+			return
+		}
+		fail("detection failed")
+		return
+	}
+	b, err := json.MarshalIndent(e, "", "  ")
+	if err == nil {
+		err = s.store.SaveEDL(pid, rid, b)
+	}
+	if err != nil {
+		log.Printf("save edl %s/%s: %v", pid, rid, err)
+		fail("could not save the result")
+		return
+	}
+	sum := summarize(e)
+	j.update(func(st *jobState) { st.State, st.Progress, st.Result = stateDone, 1, &sum })
+}
+
+// pauseEvents streams the state of the job as server-sent events:
+// progress, then done or error. A late subscriber first gets the current state.
+func (s *Server) pauseEvents(w http.ResponseWriter, r *http.Request) {
+	pid, rid, _, ok := s.recordingMaster(w, r)
+	if !ok {
+		return
+	}
+	j := s.jobs.get(jobKey(pid, rid))
+	if j == nil {
+		http.Error(w, "no detection for this recording", http.StatusNotFound)
+		return
+	}
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming is not supported", http.StatusInternalServerError)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+
+	send := func(event string, v any) bool {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return false
+		}
+		if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, b); err != nil {
+			return false
+		}
+		fl.Flush()
+		return true
+	}
+	tick := time.NewTicker(heartbeat)
+	defer tick.Stop()
+	for {
+		st, changed := j.snapshot()
+		switch st.State {
+		case stateDone:
+			send("done", st.Result)
+			return
+		case stateError:
+			send("error", map[string]string{"error": st.Err})
+			return
+		default:
+			if !send("progress", map[string]float64{"progress": st.Progress}) {
+				return
+			}
+		}
+	wait:
+		for {
+			select {
+			case <-changed:
+				break wait
+			case <-tick.C:
+				if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+					return
+				}
+				fl.Flush()
+			case <-r.Context().Done():
+				return
+			}
+		}
+	}
+}
+
+// edlJSON returns the stored EDL of a recording.
+func (s *Server) edlJSON(w http.ResponseWriter, r *http.Request) {
+	b, err := s.store.LoadEDL(r.PathValue("id"), r.PathValue("rid"))
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		http.Error(w, "read failed", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(b)
+}

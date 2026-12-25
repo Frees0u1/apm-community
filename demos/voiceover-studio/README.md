@@ -2,7 +2,7 @@
 
 Voiceover Studio is a local voiceover tool. It builds into one Go binary. The binary starts an HTTP server and serves its pages from `embed.FS`.
 
-The server has projects, a script editor, a teleprompter and browser recording. Later issues add editing and rendering. The parent issue is [#8](https://github.com/Frees0u1/apm-community/issues/8).
+The server has projects, a script editor, a teleprompter, browser recording and pause detection. Later issues add editing and rendering. The parent issue is [#8](https://github.com/Frees0u1/apm-community/issues/8).
 
 ## Run
 
@@ -26,6 +26,32 @@ Open `http://127.0.0.1:8080`. The start page lists the projects, has a form to m
 
 Chrome and Firefox record webm/opus. Safari records mp4/aac. The server accepts both.
 
+## Find pauses
+
+6. Select **Find pauses** below a recording. The server starts a background job. A progress bar shows the progress.
+7. When the job ends, the page shows a summary. The summary gives the number of segments, the seconds removed, the duration before and after, and the number of filler suggestions. A list shows each segment.
+
+The job finds silences in `master.wav` with `ffmpeg` (`silencedetect`). It writes the result as `edl.json` next to the master file. The job never changes `master.wav` or the original.
+
+Each segment of the edit decision list (EDL) has one of these reasons:
+
+| Reason | Action | What the segment is |
+|---|---|---|
+| `leading-silence` | `cut` | Silence at the start of the recording. |
+| `trailing-silence` | `cut` | Silence at the end of the recording. |
+| `pause` | `shorten` | A silence of at least `min_pause_ms` inside the recording. The edit keeps `keep_pause_ms` of it. |
+| `filler-candidate` | `cut` | A short voiced part (under 0.4 s) between two pauses. It is a suggestion with a confidence of 0.3 or less. The edit does not apply it. |
+
+Only one job runs for each recording. A second start returns the job that runs. The server runs at most two jobs at the same time. A job stops after 10 minutes.
+
+The server has these routes for pauses:
+
+| Route | Use |
+|---|---|
+| `POST /projects/{id}/recordings/{rid}/pauses` | Start the job, or get the job that runs. |
+| `GET /projects/{id}/recordings/{rid}/pauses/events` | Server-sent events: `progress`, then `done` or `error`. A late client gets the current state first. |
+| `GET /projects/{id}/recordings/{rid}/edl.json` | The stored EDL. |
+
 ## Data folder
 
 The server keeps all data as files in the data directory (`data_dir`, default `data`):
@@ -34,11 +60,13 @@ The server keeps all data as files in the data directory (`data_dir`, default `d
 <data_dir>/projects/<id>/project.json
 <data_dir>/projects/<id>/recordings/<rid>/original.webm (or .mp4, .ogg)
 <data_dir>/projects/<id>/recordings/<rid>/master.wav
+<data_dir>/projects/<id>/recordings/<rid>/edl.json (after pause detection)
 ```
 
 - `project.json` holds the name, the script and the list of recordings.
 - `original.*` is the upload without changes.
 - `master.wav` is the converted file: 48 kHz, mono, 16-bit PCM.
+- `edl.json` is the edit decision list. It holds the source duration, the detection settings and the segments. All times are seconds in the source. A new detection replaces the file.
 - Each `<id>` and `<rid>` is 16 lowercase hexadecimal characters. The server refuses other values.
 
 ## Check
@@ -68,6 +96,11 @@ The server reads three sources. A later source overrides an earlier source.
 | LLM model | `llm.model` | `VOICEOVER_STUDIO_LLM_MODEL` | `qwen2.5:7b` |
 | LLM timeout | `llm.timeout` | `VOICEOVER_STUDIO_LLM_TIMEOUT` | `60s` |
 | Model for one task | `[llm.models]` table, task name to model | none | empty |
+| Shortest pause (ms) | `pauses.min_pause_ms` | `VOICEOVER_STUDIO_PAUSES_MIN_PAUSE_MS` | `700` |
+| Pause length kept (ms) | `pauses.keep_pause_ms` | `VOICEOVER_STUDIO_PAUSES_KEEP_PAUSE_MS` | `300` |
+| Silence level (dB) | `pauses.threshold_db` | `VOICEOVER_STUDIO_PAUSES_THRESHOLD_DB` | `-40` |
+
+The pause settings must follow these rules. Otherwise the server stops at start. `min_pause_ms` and `keep_pause_ms` are above 0, and `keep_pause_ms` is below `min_pause_ms`. `threshold_db` is below 0 and not below -120.
 
 Provider names: `none` returns a "not configured" error. `fake` returns fixed output for tests. `openai_compatible` calls an OpenAI-compatible chat API. An unknown name stops the server at start.
 
@@ -136,11 +169,11 @@ The page checks the LLM server after it loads. If no server answers, or `llm.pro
 - `internal/config`: the config loader.
 - `internal/provider`: the ASR and LLM interfaces and the factory.
 - `internal/store`: the file store for projects and recordings.
-- `internal/pipeline`: the conversion to the master WAV file with `ffmpeg`, and `ffprobe` checks.
-- `internal/edl`: empty for now.
+- `internal/pipeline`: the conversion to the master WAV file with `ffmpeg`, `ffprobe` checks and pause detection.
+- `internal/edl`: the EDL model, its validation and the time map between the source and the edited result.
 - `prompts`: the embedded prompt files of the LLM tasks.
 - `web`: the embedded templates and static files.
 
 ## Requirements
 
-The conversion tests need `ffmpeg` and `ffprobe` on your `PATH`. A test skips when one is missing. The CI job installs both.
+The conversion and detection tests need `ffmpeg` and `ffprobe` on your `PATH`. A test skips when one is missing. The CI job installs both.

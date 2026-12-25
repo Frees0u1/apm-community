@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,23 +38,37 @@ func (l LLM) TimeoutDuration() time.Duration {
 	return d
 }
 
+// Pauses holds the settings of pause detection.
+type Pauses struct {
+	// MinPauseMS is the shortest silence that counts as a pause.
+	MinPauseMS int `toml:"min_pause_ms"`
+	// KeepPauseMS is the length that a shortened pause keeps.
+	KeepPauseMS int `toml:"keep_pause_ms"`
+	// ThresholdDB is the level below which audio counts as silence. It is negative.
+	ThresholdDB float64 `toml:"threshold_db"`
+}
+
 // Config holds all settings.
 type Config struct {
 	Addr    string   `toml:"addr"`
 	DataDir string   `toml:"data_dir"`
 	ASR     Provider `toml:"asr"`
 	LLM     LLM      `toml:"llm"`
+	Pauses  Pauses   `toml:"pauses"`
 }
 
 // Environment variable names. All carry the prefix VOICEOVER_STUDIO_.
 const (
-	EnvAddr       = "VOICEOVER_STUDIO_ADDR"
-	EnvDataDir    = "VOICEOVER_STUDIO_DATA_DIR"
-	EnvASR        = "VOICEOVER_STUDIO_ASR_PROVIDER"
-	EnvLLM        = "VOICEOVER_STUDIO_LLM_PROVIDER"
-	EnvLLMBaseURL = "VOICEOVER_STUDIO_LLM_BASE_URL"
-	EnvLLMModel   = "VOICEOVER_STUDIO_LLM_MODEL"
-	EnvLLMTimeout = "VOICEOVER_STUDIO_LLM_TIMEOUT"
+	EnvAddr        = "VOICEOVER_STUDIO_ADDR"
+	EnvDataDir     = "VOICEOVER_STUDIO_DATA_DIR"
+	EnvASR         = "VOICEOVER_STUDIO_ASR_PROVIDER"
+	EnvLLM         = "VOICEOVER_STUDIO_LLM_PROVIDER"
+	EnvLLMBaseURL  = "VOICEOVER_STUDIO_LLM_BASE_URL"
+	EnvLLMModel    = "VOICEOVER_STUDIO_LLM_MODEL"
+	EnvLLMTimeout  = "VOICEOVER_STUDIO_LLM_TIMEOUT"
+	EnvMinPauseMS  = "VOICEOVER_STUDIO_PAUSES_MIN_PAUSE_MS"
+	EnvKeepPauseMS = "VOICEOVER_STUDIO_PAUSES_KEEP_PAUSE_MS"
+	EnvThresholdDB = "VOICEOVER_STUDIO_PAUSES_THRESHOLD_DB"
 )
 
 // Load decodes defaults (TOML text), then the file at localPath if it exists,
@@ -95,7 +111,51 @@ func Load(defaults []byte, localPath string, getenv func(string) string) (Config
 			return Config{}, fmt.Errorf("llm timeout %q must be positive", c.LLM.Timeout)
 		}
 	}
+	if err := overrideInt(&c.Pauses.MinPauseMS, EnvMinPauseMS, getenv(EnvMinPauseMS)); err != nil {
+		return Config{}, err
+	}
+	if err := overrideInt(&c.Pauses.KeepPauseMS, EnvKeepPauseMS, getenv(EnvKeepPauseMS)); err != nil {
+		return Config{}, err
+	}
+	if v := getenv(EnvThresholdDB); v != "" {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return Config{}, fmt.Errorf("%s: %q is not a number", EnvThresholdDB, v)
+		}
+		c.Pauses.ThresholdDB = f
+	}
+	if err := c.Pauses.validate(); err != nil {
+		return Config{}, err
+	}
 	return c, nil
+}
+
+func (p Pauses) validate() error {
+	if p.MinPauseMS <= 0 {
+		return fmt.Errorf("pauses.min_pause_ms must be above 0, got %d", p.MinPauseMS)
+	}
+	if p.KeepPauseMS <= 0 {
+		return fmt.Errorf("pauses.keep_pause_ms must be above 0, got %d", p.KeepPauseMS)
+	}
+	if p.KeepPauseMS >= p.MinPauseMS {
+		return fmt.Errorf("pauses.keep_pause_ms (%d) must be below pauses.min_pause_ms (%d)", p.KeepPauseMS, p.MinPauseMS)
+	}
+	if !(p.ThresholdDB < 0) || p.ThresholdDB < -120 {
+		return fmt.Errorf("pauses.threshold_db must be between -120 and 0 (exclusive), got %g", p.ThresholdDB)
+	}
+	return nil
+}
+
+func overrideInt(dst *int, name, v string) error {
+	if v == "" {
+		return nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return fmt.Errorf("%s: %q is not a whole number", name, v)
+	}
+	*dst = n
+	return nil
 }
 
 func noUnknown(name string, md toml.MetaData) error {

@@ -71,7 +71,7 @@ func Probe(ctx context.Context, ffprobePath, file string) (Info, error) {
 	cmd := exec.CommandContext(ctx, ffprobePath,
 		"-v", "error", "-select_streams", "a:0",
 		"-show_entries", "stream=sample_rate,channels:format=duration",
-		"-of", "json", file)
+		"-of", "json", "file:"+file)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
