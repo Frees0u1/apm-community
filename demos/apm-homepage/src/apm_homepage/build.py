@@ -79,6 +79,7 @@ REDIRECT_PAGE = """<!doctype html>
 <title>APM</title>
 <meta http-equiv="refresh" content="0; url={target}">
 <link rel="canonical" href="{target}">
+<script>location.replace("{target}");</script>
 </head>
 <body>
 <p><a href="{target}">Open the APM homepage</a></p>
@@ -89,6 +90,8 @@ REDIRECT_PAGE = """<!doctype html>
 
 def build_pages(content_path: Path = DEFAULT_CONTENT, out_dir: Path = DEFAULT_OUT) -> list[Path]:
     """Write the GitHub Pages layout: the site in out_dir/home, a redirect at out_dir."""
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
     written = build(content_path, out_dir / PAGES_HOME)
     index = out_dir / "index.html"
     index.write_text(REDIRECT_PAGE.format(target=f"{PAGES_HOME}/"), encoding="utf-8")

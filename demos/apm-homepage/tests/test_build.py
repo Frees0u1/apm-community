@@ -24,6 +24,23 @@ def test_pages_layout_serves_the_site_from_home(pages: Path) -> None:
     assert (pages / "home" / "static" / "style.css").is_file()
     assert (pages / "home" / "static" / "img" / "hero-factory.jpg").is_file()
     assert not (pages / "static").exists()
+    assert not (pages / "zh-CN").exists()
+
+
+def test_pages_build_removes_a_stale_flat_build(tmp_path: Path) -> None:
+    out = tmp_path / "_site"
+    build(DEFAULT_CONTENT, out)
+    build_pages(DEFAULT_CONTENT, out)
+    assert not (out / "zh-CN").exists() and not (out / "static").exists()
+    assert (out / "home" / "zh-CN" / "index.html").is_file()
+
+
+def test_workflow_uploads_the_folder_that_pages_build_writes() -> None:
+    repo_root = PACKAGE_DIR.parents[3]
+    workflow = (repo_root / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    built = re.findall(r"apm-homepage --pages (\S+)", workflow)
+    uploaded = re.findall(r"upload-pages-artifact@\S+\s+with:\s+path: (\S+)", workflow)
+    assert built and built == uploaded
 
 
 def test_pages_root_redirects_to_relative_home(pages: Path) -> None:
@@ -32,6 +49,7 @@ def test_pages_root_redirects_to_relative_home(pages: Path) -> None:
     assert targets == {"home/"}
     assert 'http-equiv="refresh"' in html and 'content="0; url=home/"' in html
     assert 'rel="canonical" href="home/"' in html
+    assert 'location.replace("home/")' in html
 
 
 def test_pages_layout_has_no_root_relative_paths(pages: Path) -> None:
