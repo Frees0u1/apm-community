@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"voiceover-studio/internal/edl"
+	"voiceover-studio/internal/pipeline"
 	"voiceover-studio/internal/provider"
 	"voiceover-studio/internal/store"
 	"voiceover-studio/web"
@@ -51,7 +52,7 @@ func newEnvLLM(t *testing.T, llmName string, llm provider.LLM) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(web.FS, "none", nil, llmName, llm, st, "ffmpeg", "ffprobe", edl.Settings{MinPauseMS: 700, KeepPauseMS: 300, ThresholdDB: -40})
+	s, err := New(web.FS, "none", nil, llmName, llm, st, "ffmpeg", "ffprobe", edl.Settings{MinPauseMS: 700, KeepPauseMS: 300, ThresholdDB: -40}, pipeline.RenderSettings{CrossfadeMS: 20, TargetLUFS: -16})
 	if err != nil {
 		t.Fatal(err)
 	}

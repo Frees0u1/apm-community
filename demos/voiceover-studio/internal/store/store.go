@@ -1,7 +1,8 @@
 // Package store keeps projects and recordings as files under the data folder.
 //
 // Layout: <data>/projects/<id>/project.json and
-// <data>/projects/<id>/recordings/<rid>/{original.*,master.wav,edl.json}.
+// <data>/projects/<id>/recordings/<rid>/{original.*,master.wav,edl.json} and
+// <data>/projects/<id>/renders/<render_id>/{render.json,audio.wav,audio.mp3}.
 package store
 
 import (
@@ -238,6 +239,96 @@ func (s *Store) LoadEDL(pid, rid string) ([]byte, error) {
 		return nil, fmt.Errorf("edl.json is too large")
 	}
 	return b, nil
+}
+
+// Render describes one stored render. It is the content of render.json.
+type Render struct {
+	ID string `json:"id"`
+	// Recording is the recording that first made this render. A recording with
+	// the same audio and the same edit gets the same render.
+	Recording     string    `json:"recording"`
+	CrossfadeMS   int       `json:"crossfade_ms"`
+	TargetLUFS    float64   `json:"target_lufs"`
+	SourceSeconds float64   `json:"source_seconds"`
+	OutputSeconds float64   `json:"output_seconds"`
+	Created       time.Time `json:"created"`
+}
+
+// Names of the files of a render.
+const (
+	RenderWAV  = "audio.wav"
+	RenderMP3  = "audio.mp3"
+	renderMeta = "render.json"
+)
+
+// RenderDir returns the folder of a render. The folder may not exist.
+func (s *Store) RenderDir(pid, renderID string) (string, error) {
+	if !ValidID(pid) || !ValidID(renderID) {
+		return "", ErrNotFound
+	}
+	return filepath.Join(s.projectDir(pid), "renders", renderID), nil
+}
+
+// NewRenderTemp makes an empty temporary folder for a render that is not
+// finished. Its name is not a valid ID, so no request can reach it. Pass the
+// folder to SaveRender, or remove it with os.RemoveAll.
+func (s *Store) NewRenderTemp(pid string) (string, error) {
+	if !ValidID(pid) {
+		return "", ErrNotFound
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.read(pid); err != nil {
+		return "", err
+	}
+	root := filepath.Join(s.projectDir(pid), "renders")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(root, ".tmp-")
+}
+
+// SaveRender writes render.json into tmp and renames tmp to the folder of the
+// render, so a half-written render is never visible. If the render is already
+// stored, tmp is removed and the stored render stays.
+func (s *Store) SaveRender(pid string, r Render, tmp string) error {
+	dir, err := s.RenderDir(pid, r.ID)
+	if err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := writeFileAtomic(tmp, renderMeta, b); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := os.Stat(dir); err == nil {
+		return os.RemoveAll(tmp)
+	}
+	return os.Rename(tmp, dir)
+}
+
+// LoadRender returns a stored render and its folder, or ErrNotFound.
+func (s *Store) LoadRender(pid, renderID string) (Render, string, error) {
+	dir, err := s.RenderDir(pid, renderID)
+	if err != nil {
+		return Render{}, "", err
+	}
+	b, err := os.ReadFile(filepath.Join(dir, renderMeta))
+	if errors.Is(err, os.ErrNotExist) {
+		return Render{}, "", ErrNotFound
+	}
+	if err != nil {
+		return Render{}, "", err
+	}
+	var r Render
+	if err := json.Unmarshal(b, &r); err != nil {
+		return Render{}, "", fmt.Errorf("read render %s: %w", renderID, err)
+	}
+	return r, dir, nil
 }
 
 // write saves project.json through a temporary file and a rename.

@@ -2,11 +2,11 @@
 
 Voiceover Studio is a local voiceover tool. It builds into one Go binary. The binary starts an HTTP server and serves its pages from `embed.FS`.
 
-The server has projects, a script editor, a teleprompter, browser recording and pause detection. Later issues add editing and rendering. The parent issue is [#8](https://github.com/Frees0u1/apm-community/issues/8).
+The server has projects, a script editor, a teleprompter, browser recording, pause detection and a render with playback and download. Later issues add editing. The parent issue is [#8](https://github.com/Frees0u1/apm-community/issues/8).
 
 ## Run
 
-You need Go 1.22 or later and `ffmpeg` (with `ffprobe`) on your `PATH`. The server uses `ffmpeg` to convert each recording. Without `ffmpeg`, the pages work but uploads return an error.
+You need Go 1.22 or later and `ffmpeg` (with `ffprobe`) on your `PATH`. The server uses `ffmpeg` to convert each recording. Without `ffmpeg`, the pages work but uploads and renders return an error. The MP3 download needs an `ffmpeg` build with the `libmp3lame` encoder (see Render and download).
 
 Run this command in this folder:
 
@@ -97,6 +97,35 @@ go -C demos/voiceover-studio test ./internal/provider -run TestWhisperIntegratio
 
 The test is skipped when `VOICEOVER_STUDIO_ASR_MODEL` or `VOICEOVER_STUDIO_ASR_SAMPLE` is not set.
 
+## Render and download
+
+8. Select **Find pauses** first. The render needs the `edl.json` file. Without it, the page shows "Find pauses first".
+9. Select **Render** below the recording. The button is disabled and a busy text shows while the server works.
+10. When the render ends, the page shows an audio player, the duration before and after the cuts, and the links **Download WAV** and **Download MP3**.
+
+The server renders `master.wav` with `ffmpeg`:
+
+1. It keeps the parts of the source that the EDL does not remove. It applies the accepted segments only. A suggestion (for example a filler candidate) stays in the audio.
+2. It joins the kept parts with a short crossfade at each cut. The length is `render.crossfade_ms`. A kept part that is shorter than twice the crossfade joins with a plain cut, because `ffmpeg` cannot crossfade it.
+3. It normalizes the loudness to `render.target_lufs` with one `loudnorm` pass. The true peak limit is -1.5 dB.
+4. It writes a 48 kHz mono 16-bit WAV file. It encodes the WAV file as an MP3 file (192 kbit/s).
+
+Each crossfade overlaps the two parts, so the result is shorter than the sum of the kept parts by one crossfade for each join that uses a crossfade. The duration "After" on the page includes this difference, so it matches the length of the audio file.
+
+Each render is one version. Its ID (`render_id`) is the first 16 hexadecimal characters of a SHA-256 hash over these items: the bytes of `master.wav`, the kept intervals, the render settings and a render format number. A second request with the same key returns the stored render and does not start `ffmpeg`. A change to the EDL or to a render setting gives a new version. The old versions stay on disk. The server never deletes them.
+
+Two requests with the same key at the same time start one render. The server runs at most two different renders at the same time. A third request gets status 503. A render stops after 10 minutes. A failed render leaves no folder behind.
+
+The MP3 file needs the `libmp3lame` encoder. To check your build, run `ffmpeg -encoders` and look for `libmp3lame`. Without the encoder, the render fails with a message that names `libmp3lame`.
+
+The server has these routes for the render:
+
+| Route | Use |
+|---|---|
+| `POST /projects/{id}/recordings/{rid}/render` | Render, or get the stored render. The reply is an HTML fragment. It has status 409 when `edl.json` is missing, 422 when the EDL is not valid or removes the whole recording, and 503 when `ffmpeg` is missing or the server is full. |
+| `GET /api/projects/{id}/renders/{render_id}/download?format=wav\|mp3` | Download one file. The reply has `Content-Disposition: attachment`. The file name is `<project-name>-<render_id>.wav` or `.mp3`. The route answers a `Range` request with status 206. Another `format` value gives status 400. An unknown ID gives status 404. |
+| `GET /api/projects/{id}/renders/{render_id}/stream` | The WAV file without `attachment`, for the audio player. It supports `Range` too. |
+
 ## Data folder
 
 The server keeps all data as files in the data directory (`data_dir`, default `data`):
@@ -106,13 +135,18 @@ The server keeps all data as files in the data directory (`data_dir`, default `d
 <data_dir>/projects/<id>/recordings/<rid>/original.webm (or .mp4, .ogg)
 <data_dir>/projects/<id>/recordings/<rid>/master.wav
 <data_dir>/projects/<id>/recordings/<rid>/edl.json (after pause detection)
+<data_dir>/projects/<id>/renders/<render_id>/render.json (after a render)
+<data_dir>/projects/<id>/renders/<render_id>/audio.wav
+<data_dir>/projects/<id>/renders/<render_id>/audio.mp3
 ```
 
 - `project.json` holds the name, the script and the list of recordings.
 - `original.*` is the upload without changes.
 - `master.wav` is the converted file: 48 kHz, mono, 16-bit PCM.
 - `edl.json` is the edit decision list. It holds the source duration, the detection settings and the segments. All times are seconds in the source. The optional list `missing_lines` holds the script lines that the speaker did not read. Each entry has the line `index` (from 0) and the `text`. A new detection replaces the file.
-- Each `<id>` and `<rid>` is 16 lowercase hexadecimal characters. The server refuses other values.
+- `render.json` holds the render settings, the source and output durations, the creation time and the recording that made the render first.
+- `audio.wav` and `audio.mp3` are the rendered files. The server writes a render into a temporary folder and renames the folder when it is complete, so a half-written render is never visible.
+- Each `<id>`, `<rid>` and `<render_id>` is 16 lowercase hexadecimal characters. The server refuses other values.
 
 ## Check
 
@@ -148,8 +182,12 @@ The server reads three sources. A later source overrides an earlier source.
 | Shortest pause (ms) | `pauses.min_pause_ms` | `VOICEOVER_STUDIO_PAUSES_MIN_PAUSE_MS` | `700` |
 | Pause length kept (ms) | `pauses.keep_pause_ms` | `VOICEOVER_STUDIO_PAUSES_KEEP_PAUSE_MS` | `300` |
 | Silence level (dB) | `pauses.threshold_db` | `VOICEOVER_STUDIO_PAUSES_THRESHOLD_DB` | `-40` |
+| Crossfade at each cut (ms) | `render.crossfade_ms` | `VOICEOVER_STUDIO_RENDER_CROSSFADE_MS` | `20` |
+| Loudness target (LUFS) | `render.target_lufs` | `VOICEOVER_STUDIO_RENDER_TARGET_LUFS` | `-16` |
 
 The pause settings must follow these rules. Otherwise the server stops at start. `min_pause_ms` and `keep_pause_ms` are above 0, and `keep_pause_ms` is below `min_pause_ms`. `threshold_db` is below 0 and not below -120.
+
+The render settings must follow these rules. Otherwise the server stops at start. `crossfade_ms` is from 10 to 30. `target_lufs` is from -70 to -5.
 
 Provider names: `none` returns a "not configured" error. `fake` returns fixed output for tests. `whisper_cpp` (ASR only) runs the whisper.cpp command line tool. `openai_compatible` (LLM only) calls an OpenAI-compatible chat API. An unknown name stops the server at start.
 
@@ -218,7 +256,7 @@ The page checks the LLM server after it loads. If no server answers, or `llm.pro
 - `internal/config`: the config loader.
 - `internal/provider`: the ASR and LLM interfaces and the factory.
 - `internal/store`: the file store for projects and recordings.
-- `internal/pipeline`: the conversion to the master WAV file with `ffmpeg`, `ffprobe` checks and pause detection.
+- `internal/pipeline`: the conversion to the master WAV file with `ffmpeg`, `ffprobe` checks, pause detection and the render (`render.go`: filter graph, WAV render and MP3 encoder).
 - `internal/edl`: the EDL model, its validation, `Merge` and the time map between the source and the edited result.
 - `internal/align`: the comparison of timed speech-to-text words with the script. It finds readings, filler words, false starts, retakes and missing lines.
 - `prompts`: the embedded prompt files of the LLM tasks.
@@ -226,4 +264,4 @@ The page checks the LLM server after it loads. If no server answers, or `llm.pro
 
 ## Requirements
 
-The conversion and detection tests need `ffmpeg` and `ffprobe` on your `PATH`. A test skips when one is missing. The CI job installs both.
+The conversion, detection and render tests need `ffmpeg` and `ffprobe` on your `PATH`. A test skips when one is missing. The MP3 tests also need `libmp3lame` and skip without it. The CI job installs `ffmpeg` and `ffprobe`.

@@ -31,3 +31,9 @@ min_pause_ms = 700
 keep_pause_ms = 300
 # Audio below this level is silence. The value is negative.
 threshold_db = -40
+
+[render]
+# The crossfade at each cut, from 10 to 30 ms.
+crossfade_ms = 20
+# The loudness target of the render in LUFS, from -70 to -5.
+target_lufs = -16

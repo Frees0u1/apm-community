@@ -59,23 +59,38 @@ type Server struct {
 	jobs       *registry
 	jobTimeout time.Duration
 	maxUpload  int64
+
+	renderer       Renderer // nil when ffmpeg is missing
+	renderSettings pipeline.RenderSettings
+	renders        renderGroup
+	renderSlot     chan struct{}
+	renderTimeout  time.Duration
 }
 
 // New builds a Server from an FS that holds templates/ and static/. It makes
 // no call to the ASR or the LLM.
-// ffmpegPath may be empty: the pages work and uploads return an error.
+// ffmpegPath may be empty: the pages work and uploads and renders return an error.
 // Pause detection needs ffmpegPath and ffprobePath. Without both, it returns an error.
+// The render needs ffmpegPath only.
 // With asrName other than "none", the detection job also transcribes the master
 // file with asr, so it finds fillers, false starts and retakes (level 1).
-func New(web fs.FS, asrName string, asr provider.ASR, llmName string, llm provider.LLM, st *store.Store, ffmpegPath, ffprobePath string, pauses edl.Settings) (*Server, error) {
+func New(web fs.FS, asrName string, asr provider.ASR, llmName string, llm provider.LLM, st *store.Store, ffmpegPath, ffprobePath string, pauses edl.Settings, render pipeline.RenderSettings) (*Server, error) {
 	t, err := template.ParseFS(web, "templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
-	s := &Server{tmpl: t, web: web, asr: asrName, asrP: asr, llm: llmName, llmP: llm, store: st, maxUpload: maxUpload, jobs: newRegistry(maxJobs), jobTimeout: defaultJobTimeout}
+	s := &Server{tmpl: t, web: web, asr: asrName, asrP: asr, llm: llmName, llmP: llm, store: st, maxUpload: maxUpload, jobs: newRegistry(maxJobs), jobTimeout: defaultJobTimeout,
+		renderSettings: render, renderSlot: make(chan struct{}, maxRenders), renderTimeout: defaultRenderTimeout}
 	if ffmpegPath != "" {
 		s.convert = func(ctx context.Context, src, dst string) error {
 			return pipeline.ToMaster(ctx, ffmpegPath, src, dst)
+		}
+		s.renderer = func(ctx context.Context, master string, kept []edl.Interval, rs pipeline.RenderSettings, dir string) error {
+			wav := filepath.Join(dir, store.RenderWAV)
+			if err := pipeline.Render(ctx, ffmpegPath, master, wav, kept, rs); err != nil {
+				return err
+			}
+			return pipeline.EncodeMP3(ctx, ffmpegPath, wav, filepath.Join(dir, store.RenderMP3))
 		}
 		if ffprobePath != "" {
 			s.detect = func(ctx context.Context, file string, progress func(float64)) (edl.EDL, error) {
@@ -103,6 +118,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/pauses", s.startPauses)
 	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/pauses/events", s.pauseEvents)
 	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/edl.json", s.edlJSON)
+	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/render", s.renderRecording)
+	mux.HandleFunc("GET /api/projects/{id}/renders/{render_id}/download", s.downloadRender)
+	mux.HandleFunc("GET /api/projects/{id}/renders/{render_id}/stream", s.streamRender)
 	return mux
 }
 
