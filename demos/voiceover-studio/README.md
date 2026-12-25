@@ -87,6 +87,10 @@ polish = "qwen2.5:14b"
 
 The `openai_compatible` provider sends `POST {base_url}/chat/completions`. The request holds a system message, a user message and a `response_format` of type `json_schema`. The browser never calls the LLM. Only the server does.
 
+The schema name is the task name. The provider replaces each character outside `a-z`, `A-Z`, `0-9`, `_` and `-` with `_`, and cuts the name to 64 characters.
+
+The request sets `"strict": true` only when the caller sets `Request.Strict`. Set it only for a server that supports it, for example OpenAI. A strict server answers HTTP 400 unless every object in the schema has `"additionalProperties": false` and lists every property in `required`. `CompleteJSON` does not retry on a 400. Ollama and most local servers do not need `Strict`.
+
 The provider connects on the first request. It does not connect at start. If no LLM server runs, the server starts and levels 0 and 1 work as before.
 
 The helper `provider.CompleteJSON` decodes the answer into a typed struct. It rejects unknown fields and missing required fields. If the answer is invalid, it asks one more time. If the second answer is also invalid, it returns an error that wraps `ErrInvalidAnswer`. A transport error or a timeout is returned at once, with no second request.

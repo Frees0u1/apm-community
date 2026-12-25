@@ -53,6 +53,25 @@ func (o *openAICompatible) modelFor(task string) string {
 	return o.model
 }
 
+// schemaName turns a task into a schema name that matches ^[a-zA-Z0-9_-]{1,64}$.
+func schemaName(task string) string {
+	var b strings.Builder
+	for _, r := range task {
+		if b.Len() >= 64 {
+			break
+		}
+		if r < 128 && (r == '_' || r == '-' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')) {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	if b.Len() == 0 {
+		return "answer"
+	}
+	return b.String()
+}
+
 type chatMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
@@ -81,18 +100,14 @@ func (o *openAICompatible) Complete(ctx context.Context, req Request) (string, e
 		},
 	}
 	if len(req.Schema) > 0 {
-		name := req.Task
-		if name == "" {
-			name = "answer"
+		js := map[string]any{
+			"name":   schemaName(req.Task),
+			"schema": req.Schema,
 		}
-		body.ResponseFormat = map[string]any{
-			"type": "json_schema",
-			"json_schema": map[string]any{
-				"name":   name,
-				"strict": true,
-				"schema": req.Schema,
-			},
+		if req.Strict {
+			js["strict"] = true
 		}
+		body.ResponseFormat = map[string]any{"type": "json_schema", "json_schema": js}
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {

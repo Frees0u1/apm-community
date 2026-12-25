@@ -80,6 +80,46 @@ func TestOpenAIRequest(t *testing.T) {
 	}
 }
 
+func TestOpenAIStrictAndSchemaName(t *testing.T) {
+	var last map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		last = nil
+		_ = json.NewDecoder(r.Body).Decode(&last)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{}"}}]}`))
+	}))
+	defer srv.Close()
+	llm := newOpenAI(t, srv.URL+"/v1", time.Second, nil)
+	schema := json.RawMessage(`{"type":"object"}`)
+
+	tests := []struct {
+		name       string
+		req        Request
+		wantStrict bool
+		wantName   string
+	}{
+		{"default is not strict", Request{Task: "polish", Schema: schema}, false, "polish"},
+		{"strict on request", Request{Task: "polish", Schema: schema, Strict: true}, true, "polish"},
+		{"task with a space", Request{Task: "polish script", Schema: schema}, false, "polish_script"},
+		{"empty task", Request{Schema: schema}, false, "answer"},
+		{"long task", Request{Task: strings.Repeat("a", 100), Schema: schema}, false, strings.Repeat("a", 64)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := llm.Complete(context.Background(), tc.req); err != nil {
+				t.Fatal(err)
+			}
+			js := last["response_format"].(map[string]any)["json_schema"].(map[string]any)
+			_, hasStrict := js["strict"]
+			if hasStrict != tc.wantStrict {
+				t.Errorf("strict present = %v, want %v", hasStrict, tc.wantStrict)
+			}
+			if js["name"] != tc.wantName {
+				t.Errorf("name = %v, want %q", js["name"], tc.wantName)
+			}
+		})
+	}
+}
+
 func TestOpenAIErrors(t *testing.T) {
 	tests := []struct {
 		name   string

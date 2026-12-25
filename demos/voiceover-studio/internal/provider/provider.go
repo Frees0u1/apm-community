@@ -26,13 +26,28 @@ type ASR interface {
 	Transcribe(ctx context.Context, audioPath string) ([]Word, error)
 }
 
-// Request is one LLM call. Schema is a JSON schema that the answer must match.
-// Task names the job (for example "polish"). A provider can use Task to pick a model.
+// Request is one LLM call.
+//
+// Task names the job (for example "polish"). A provider can use Task to pick a
+// model. The openai_compatible provider also uses Task as the schema name. It
+// replaces each character outside [a-zA-Z0-9_-] with "_" and cuts the name to
+// 64 characters.
+//
+// Schema is a JSON schema that the answer must match. CompleteJSON also checks
+// the top-level "required" list of the schema.
+//
+// Strict asks the server to enforce Schema (the "strict" flag of the OpenAI
+// json_schema response format). Set it only for a server that supports it,
+// for example OpenAI. A strict server answers HTTP 400, and CompleteJSON does
+// not retry, unless Schema follows these rules: every object has
+// "additionalProperties": false, and every property of an object is in its
+// "required" list. Ollama and most local servers do not need Strict.
 type Request struct {
 	Task   string
 	System string
 	User   string
 	Schema json.RawMessage
+	Strict bool
 }
 
 // LLM completes a request and returns the text of the answer.
