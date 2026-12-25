@@ -57,8 +57,8 @@ The server has these routes for pauses:
 | `POST /projects/{id}/recordings/{rid}/pauses` | Start the job, or get the job that runs. |
 | `GET /projects/{id}/recordings/{rid}/pauses/events` | Server-sent events: `progress`, then `done` or `error`. A late client gets the current state first. |
 | `GET /projects/{id}/recordings/{rid}/edl.json` | The stored EDL. |
-| `POST /projects/{id}/recordings/{rid}/edl/decision` | Store the review decision of one segment. The JSON body is `{"index", "start", "decision"}`. `decision` is `accepted` or `rejected`. `start` must equal the `start` of the segment at `index`. |
-| `POST /projects/{id}/recordings/{rid}/edl/cut` | Add a manual cut. The JSON body is `{"start", "end"}`. The numbers are seconds in the source, with `0 <= start < end <= source_duration`. |
+| `POST /projects/{id}/recordings/{rid}/edl/decision` | Store the review decision of one segment. The JSON body is `{"index", "start", "end", "decision"}`. All four fields are required. `decision` is `accepted` or `rejected`. `start` and `end` must equal the `start` and `end` of the segment at `index`. |
+| `POST /projects/{id}/recordings/{rid}/edl/cut` | Add a manual cut. The JSON body is `{"start", "end"}`. Both fields are required. The numbers are seconds in the source, with `0 <= start < end <= source_duration`. |
 
 ## Review the EDL
 
@@ -72,13 +72,13 @@ Both review routes return the new EDL as JSON. They have these replies:
 
 | Status | Cause |
 |---|---|
-| 400 | The body is not valid JSON, has an unknown field, or has an unknown `decision`. For a cut: `start` is not below `end`, or the range is outside `0` to `source_duration`. |
+| 400 | The body is not valid JSON, has an unknown field, lacks a required field, or has an unknown `decision`. For a cut: `start` is not below `end`, or the range is outside `0` to `source_duration`. |
 | 404 | The recording or `edl.json` does not exist. |
-| 409 | A pause detection runs for the recording. For `decision`: `index` and `start` do not match a segment. Load the EDL again and retry. |
+| 409 | A pause detection runs for the recording. For `decision`: `index`, `start` and `end` do not match a segment. Load the EDL again and retry. |
 | 413 | The body is larger than 4 KiB. |
 | 422 | The stored EDL is not valid. |
 
-A manual cut uses `Merge`. It wins over each segment that it overlaps and trims that segment to the parts outside the cut. A trimmed part keeps its `decision`. The indexes of the segments can change after a cut, so send the `start` with each decision. A review has no way to clear a decision. A new detection replaces `edl.json` and removes all decisions and manual cuts.
+A manual cut uses `Merge`. It wins over each segment that it overlaps and trims that segment to the parts outside the cut. A trimmed part keeps its `decision`. The indexes of the segments can change after a cut, so send the `start` and `end` with each decision. A review has no way to clear a decision. A new detection replaces `edl.json` and removes all decisions and manual cuts.
 
 The server changes `edl.json` under one lock for each recording. The detection job saves its result under the same lock.
 

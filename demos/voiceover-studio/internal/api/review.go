@@ -114,24 +114,33 @@ func (s *Server) edlDecision(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Pointers show a missing field: a plain number would decode as 0 and match segment 0.
 	var req struct {
-		Index    int     `json:"index"`
-		Start    float64 `json:"start"`
-		Decision string  `json:"decision"`
+		Index    *int     `json:"index"`
+		Start    *float64 `json:"start"`
+		End      *float64 `json:"end"`
+		Decision string   `json:"decision"`
 	}
 	if !decodeReview(w, r, &req) {
+		return
+	}
+	if req.Index == nil || req.Start == nil || req.End == nil {
+		http.Error(w, "index, start and end are required", http.StatusBadRequest)
 		return
 	}
 	if req.Decision != edl.DecisionAccepted && req.Decision != edl.DecisionRejected {
 		http.Error(w, "decision must be accepted or rejected", http.StatusBadRequest)
 		return
 	}
+	i := *req.Index
 	s.reviewEDL(w, r, pid, rid, func(e edl.EDL) (edl.EDL, int, string) {
-		if req.Index < 0 || req.Index >= len(e.Segments) || e.Segments[req.Index].Start != req.Start {
+		// start and end together tell the segment from a manual cut or a new
+		// detection result that has the same index or the same start.
+		if i < 0 || i >= len(e.Segments) || e.Segments[i].Start != *req.Start || e.Segments[i].End != *req.End {
 			return e, http.StatusConflict, "the segment changed, reload the EDL"
 		}
 		segs := append([]edl.Segment(nil), e.Segments...)
-		segs[req.Index].Decision = req.Decision
+		segs[i].Decision = req.Decision
 		e.Segments = segs
 		return e, 0, ""
 	})
@@ -144,23 +153,28 @@ func (s *Server) edlCut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Start float64 `json:"start"`
-		End   float64 `json:"end"`
+		Start *float64 `json:"start"`
+		End   *float64 `json:"end"`
 	}
 	if !decodeReview(w, r, &req) {
 		return
 	}
-	if math.IsNaN(req.Start) || math.IsInf(req.Start, 0) || math.IsNaN(req.End) || math.IsInf(req.End, 0) || !(req.Start < req.End) {
+	if req.Start == nil || req.End == nil {
+		http.Error(w, "start and end are required", http.StatusBadRequest)
+		return
+	}
+	start, end := *req.Start, *req.End
+	if math.IsNaN(start) || math.IsInf(start, 0) || math.IsNaN(end) || math.IsInf(end, 0) || !(start < end) {
 		http.Error(w, "start must be a number below end", http.StatusBadRequest)
 		return
 	}
 	s.reviewEDL(w, r, pid, rid, func(e edl.EDL) (edl.EDL, int, string) {
 		// Merge clips an added segment without an error, so check the range here.
-		if req.Start < 0 || req.End > e.Source {
+		if start < 0 || end > e.Source {
 			return e, http.StatusBadRequest, "the range is outside the recording"
 		}
 		return edl.Merge(e, []edl.Segment{{
-			Start: req.Start, End: req.End, Action: edl.ActionCut,
+			Start: start, End: end, Action: edl.ActionCut,
 			Reason: edl.ReasonManual, Confidence: 1,
 		}}), 0, ""
 	})

@@ -58,11 +58,11 @@ func TestReviewStoresDecisionsAndCut(t *testing.T) {
 	e, _, pid, rid := renderEnv(t)
 
 	// Segment 1 is the filler-candidate suggestion at 6-6.2 s.
-	got := replyEDL(t, e.reviewPost(pid, rid, "decision", `{"index":1,"start":6,"decision":"accepted"}`))
+	got := replyEDL(t, e.reviewPost(pid, rid, "decision", `{"index":1,"start":6,"end":6.2,"decision":"accepted"}`))
 	if got.Segments[1].Decision != edl.DecisionAccepted {
 		t.Errorf("reply decision = %q", got.Segments[1].Decision)
 	}
-	got = replyEDL(t, e.reviewPost(pid, rid, "decision", `{"index":0,"start":2,"decision":"rejected"}`))
+	got = replyEDL(t, e.reviewPost(pid, rid, "decision", `{"index":0,"start":2,"end":4,"decision":"rejected"}`))
 	if got.Segments[0].Decision != edl.DecisionRejected {
 		t.Errorf("reply decision = %q", got.Segments[0].Decision)
 	}
@@ -86,10 +86,11 @@ func TestReviewStoresDecisionsAndCut(t *testing.T) {
 func TestReviewDecisionStale(t *testing.T) {
 	e, _, pid, rid := renderEnv(t)
 	for _, body := range []string{
-		`{"index":1,"start":2,"decision":"accepted"}`,   // start of another segment
-		`{"index":0,"start":2.5,"decision":"accepted"}`, // wrong start
-		`{"index":2,"start":6,"decision":"accepted"}`,   // index out of range
-		`{"index":-1,"start":2,"decision":"accepted"}`,
+		`{"index":1,"start":2,"end":4,"decision":"accepted"}`,   // start of another segment
+		`{"index":0,"start":2.5,"end":4,"decision":"accepted"}`, // wrong start
+		`{"index":0,"start":2,"end":3,"decision":"accepted"}`,   // wrong end
+		`{"index":2,"start":6,"end":6.2,"decision":"accepted"}`, // index out of range
+		`{"index":-1,"start":2,"end":4,"decision":"accepted"}`,
 	} {
 		if rec := e.reviewPost(pid, rid, "decision", body); rec.Code != http.StatusConflict {
 			t.Errorf("%s: status = %d, want 409", body, rec.Code)
@@ -100,15 +101,47 @@ func TestReviewDecisionStale(t *testing.T) {
 	}
 }
 
+// A manual cut that starts where a segment starts takes over that segment's
+// index and start. A stale decision for the old segment must give 409 and
+// must not change the manual cut.
+func TestReviewDecisionStaleAfterCutAtSameStart(t *testing.T) {
+	e, _, pid, rid := renderEnv(t)
+	// The pause [2,4] is at index 0. The cut [2,2.5] takes index 0 and start 2.
+	replyEDL(t, e.reviewPost(pid, rid, "cut", `{"start":2,"end":2.5}`))
+	before := storedEDL(t, e, pid, rid)
+	if s := before.Segments[0]; s.Reason != edl.ReasonManual || s.Start != 2 {
+		t.Fatalf("setup: segment 0 = %+v", s)
+	}
+	if rec := e.reviewPost(pid, rid, "decision", `{"index":0,"start":2,"end":4,"decision":"rejected"}`); rec.Code != http.StatusConflict {
+		t.Errorf("stale decision: status = %d, want 409", rec.Code)
+	}
+	if got := storedEDL(t, e, pid, rid); !reflect.DeepEqual(got, before) {
+		t.Errorf("EDL changed: %+v", got)
+	}
+	// The same cut with its real range works.
+	got := replyEDL(t, e.reviewPost(pid, rid, "decision", `{"index":0,"start":2,"end":2.5,"decision":"rejected"}`))
+	if got.Segments[0].Decision != edl.DecisionRejected {
+		t.Errorf("decision = %q", got.Segments[0].Decision)
+	}
+}
+
 // AC-4: invalid bodies and ranges give a 4xx reply.
 func TestReviewInvalidInput(t *testing.T) {
 	e, _, pid, rid := renderEnv(t)
 	cases := []struct{ route, body string }{
 		{"decision", `not json`},
-		{"decision", `{"index":0,"start":2,"decision":"accepted","extra":1}`},
-		{"decision", `{"index":0,"start":2,"decision":"maybe"}`},
-		{"decision", `{"index":0,"start":2,"decision":""}`},
-		{"decision", `{"index":0,"start":2,"decision":"accepted"} {}`},
+		{"decision", `{"index":0,"start":2,"end":4,"decision":"accepted","extra":1}`},
+		{"decision", `{"index":0,"start":2,"end":4,"decision":"maybe"}`},
+		{"decision", `{"index":0,"start":2,"end":4,"decision":""}`},
+		{"decision", `{"index":0,"start":2,"end":4,"decision":"accepted"} {}`},
+		// A missing field is an error. It must not default to 0 and match segment 0.
+		{"decision", `{"decision":"accepted"}`},
+		{"decision", `{"start":2,"end":4,"decision":"accepted"}`},
+		{"decision", `{"index":0,"end":4,"decision":"accepted"}`},
+		{"decision", `{"index":0,"start":2,"decision":"accepted"}`},
+		{"cut", `{}`},
+		{"cut", `{"end":5}`},
+		{"cut", `{"start":1}`},
 		{"cut", `not json`},
 		{"cut", `{"start":1,"end":2,"extra":1}`},
 		{"cut", `{"start":3,"end":3}`},
@@ -169,7 +202,7 @@ func TestReviewConflictsWithDetection(t *testing.T) {
 		t.Fatalf("start status = %d", rec.Code)
 	}
 	<-started
-	if rec := e.reviewPost(pid, rid, "decision", `{"index":0,"start":2,"decision":"accepted"}`); rec.Code != http.StatusConflict {
+	if rec := e.reviewPost(pid, rid, "decision", `{"index":0,"start":2,"end":4,"decision":"accepted"}`); rec.Code != http.StatusConflict {
 		t.Errorf("decision status = %d, want 409", rec.Code)
 	}
 	if rec := e.reviewPost(pid, rid, "cut", `{"start":8,"end":9}`); rec.Code != http.StatusConflict {
@@ -181,7 +214,7 @@ func TestReviewConflictsWithDetection(t *testing.T) {
 		return st.State == stateDone
 	})
 	// After the job ends, a review works again.
-	replyEDL(t, e.reviewPost(pid, rid, "decision", `{"index":0,"start":2,"decision":"accepted"}`))
+	replyEDL(t, e.reviewPost(pid, rid, "decision", `{"index":0,"start":2,"end":4,"decision":"accepted"}`))
 }
 
 // The detection save waits for a review write that holds the lock.
@@ -213,7 +246,7 @@ func TestRenderAfterReview(t *testing.T) {
 	first := renderID(t, e.renderPost(pid, rid).Body.String())
 	before := f.lastKept()
 
-	replyEDL(t, e.reviewPost(pid, rid, "decision", `{"index":1,"start":6,"decision":"accepted"}`))
+	replyEDL(t, e.reviewPost(pid, rid, "decision", `{"index":1,"start":6,"end":6.2,"decision":"accepted"}`))
 	second := renderID(t, e.renderPost(pid, rid).Body.String())
 	if second == first {
 		t.Fatal("render ID did not change after an accepted suggestion")
@@ -223,7 +256,7 @@ func TestRenderAfterReview(t *testing.T) {
 		t.Errorf("kept = %v, want %v (before %v)", got, want, before)
 	}
 
-	replyEDL(t, e.reviewPost(pid, rid, "decision", `{"index":0,"start":2,"decision":"rejected"}`))
+	replyEDL(t, e.reviewPost(pid, rid, "decision", `{"index":0,"start":2,"end":4,"decision":"rejected"}`))
 	third := renderID(t, e.renderPost(pid, rid).Body.String())
 	want = []edl.Interval{{Start: 0, End: 6}, {Start: 6.2, End: 10}}
 	if got := f.lastKept(); third == second || !reflect.DeepEqual(got, want) {
