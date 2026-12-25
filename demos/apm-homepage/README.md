@@ -8,7 +8,9 @@ The homepage of [APM](https://github.com/Frees0u1/apm), built as a static site w
 
 ## Live site
 
-The site is at <https://frees0u1.github.io/apm-community/>. The Pages workflow (`.github/workflows/pages.yml`) deploys it on each push to `main`.
+The site is at <https://frees0u1.github.io/apm-community/home/>. The Chinese page is at <https://frees0u1.github.io/apm-community/home/zh-CN/>. The site root, <https://frees0u1.github.io/apm-community/>, redirects to `home/`.
+
+The Pages workflow (`.github/workflows/pages.yml`) builds this layout with `uv run apm-homepage --pages <dir>` and deploys it on each push to `main`. After each deploy, it checks that the pages, the CSS and an image return HTTP 200, and that the root redirects.
 
 ## Run
 
