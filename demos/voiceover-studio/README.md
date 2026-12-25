@@ -14,7 +14,7 @@ Run this command in this folder:
 go run ./cmd/server
 ```
 
-Open `http://127.0.0.1:8080`. The start page lists the projects and has a form to make a project.
+Open `http://127.0.0.1:8080`. The start page lists the projects, has a form to make a project and links to the settings page.
 
 ## Record
 
@@ -91,14 +91,76 @@ The server reads three sources. A later source overrides an earlier source.
 | Listen address | `addr` | `VOICEOVER_STUDIO_ADDR` | `127.0.0.1:8080` |
 | Data directory | `data_dir` | `VOICEOVER_STUDIO_DATA_DIR` | `data` |
 | ASR provider | `asr.provider` | `VOICEOVER_STUDIO_ASR_PROVIDER` | `none` |
-| LLM provider | `llm.provider` | `VOICEOVER_STUDIO_LLM_PROVIDER` | `none` |
+| LLM provider | `llm.provider` | `VOICEOVER_STUDIO_LLM_PROVIDER` | `openai_compatible` |
+| LLM base URL | `llm.base_url` | `VOICEOVER_STUDIO_LLM_BASE_URL` | `http://127.0.0.1:11434/v1` |
+| LLM model | `llm.model` | `VOICEOVER_STUDIO_LLM_MODEL` | `qwen2.5:7b` |
+| LLM timeout | `llm.timeout` | `VOICEOVER_STUDIO_LLM_TIMEOUT` | `60s` |
+| Model for one task | `[llm.models]` table, task name to model | none | empty |
 | Shortest pause (ms) | `pauses.min_pause_ms` | `VOICEOVER_STUDIO_PAUSES_MIN_PAUSE_MS` | `700` |
 | Pause length kept (ms) | `pauses.keep_pause_ms` | `VOICEOVER_STUDIO_PAUSES_KEEP_PAUSE_MS` | `300` |
 | Silence level (dB) | `pauses.threshold_db` | `VOICEOVER_STUDIO_PAUSES_THRESHOLD_DB` | `-40` |
 
 The pause settings must follow these rules. Otherwise the server stops at start. `min_pause_ms` and `keep_pause_ms` are above 0, and `keep_pause_ms` is below `min_pause_ms`. `threshold_db` is below 0 and not below -120.
 
-Provider names: `none` returns a "not configured" error. `fake` returns fixed output for tests. An unknown name stops the server at start.
+Provider names: `none` returns a "not configured" error. `fake` returns fixed output for tests. `openai_compatible` calls an OpenAI-compatible chat API. An unknown name stops the server at start.
+
+The timeout is a duration string, for example `30s` or `2m`. It must be positive. An invalid value stops the server at start. Each call to the LLM server uses this timeout.
+
+A task that has no entry in `[llm.models]` uses `llm.model`. Example for `config.local.toml`:
+
+```toml
+[llm]
+model = "llama3.1:8b"
+
+[llm.models]
+polish = "qwen2.5:14b"
+```
+
+## LLM provider
+
+The `openai_compatible` provider sends `POST {base_url}/chat/completions`. The request holds a system message, a user message and a `response_format` of type `json_schema`. The browser never calls the LLM. Only the server does.
+
+The schema name is the task name. The provider replaces each character outside `a-z`, `A-Z`, `0-9`, `_` and `-` with `_`, and cuts the name to 64 characters.
+
+The request sets `"strict": true` only when the caller sets `Request.Strict`. Set it only for a server that supports it, for example OpenAI. A strict server answers HTTP 400 unless every object in the schema has `"additionalProperties": false` and lists every property in `required`. `CompleteJSON` does not retry on a 400. Ollama and most local servers do not need `Strict`.
+
+The provider connects on the first request. It does not connect at start. If no LLM server runs, the server starts and levels 0 and 1 work as before.
+
+The helper `provider.CompleteJSON` decodes the answer into a typed struct. It rejects unknown fields and missing required fields. If the answer is invalid, it asks one more time. If the second answer is also invalid, it returns an error that wraps `ErrInvalidAnswer`. A transport error or a timeout is returned at once, with no second request.
+
+## Settings page
+
+Open `http://127.0.0.1:8080/settings`. The page shows the providers, the `base_url` and the connection state of the LLM server. If the server answers, the page lists its models. If the server does not answer, the page shows "not available".
+
+The page asks `GET {root}/api/tags` first. `{root}` is `base_url` without the `/v1` ending. If that call fails, the page asks `GET {base_url}/models`. The server probes only when you open the page. The start page never probes.
+
+## Level 2: LLM with Ollama
+
+Level 2 uses a language model. To run it with Ollama:
+
+1. Install [Ollama](https://ollama.com) and start it. It listens on `127.0.0.1:11434`.
+2. Pull the model: `ollama pull qwen2.5:7b`.
+3. Start the server. Open `/settings`. The state must be "available".
+
+To run the integration test against a real server, set the variables and run the test. Without `VOICEOVER_STUDIO_LLM_BASE_URL`, the test is skipped. CI skips it.
+
+```sh
+VOICEOVER_STUDIO_LLM_BASE_URL=http://127.0.0.1:11434/v1 VOICEOVER_STUDIO_LLM_MODEL=qwen2.5:7b go test ./internal/provider -run Integration -v
+```
+
+## Script polish
+
+Script polish asks the LLM to improve the saved script. Only the server calls the LLM.
+
+1. Write the script and select **Save script**. Polish uses the saved script, not the text that you have not saved.
+2. Select **Polish script**. The page shows the original script and the polished script side by side.
+3. Select **Accept** to replace the stored script with the polished script. The editor shows the new text. Select **Reject** to close the panel. Reject sends no request, and the stored script stays the same.
+
+The prompt is in `prompts/polish.md`. The binary embeds it. To use another model for polish, set `polish` in the `[llm.models]` table (see Configuration).
+
+If the LLM gives an invalid answer twice, or the server does not answer, the page shows a short error. The stored script does not change. The error text never shows the server address.
+
+The page checks the LLM server after it loads. If no server answers, or `llm.provider` is `none`, the **Polish script** button is disabled. The recording features work as before.
 
 ## Layout
 
@@ -109,6 +171,7 @@ Provider names: `none` returns a "not configured" error. `fake` returns fixed ou
 - `internal/store`: the file store for projects and recordings.
 - `internal/pipeline`: the conversion to the master WAV file with `ffmpeg`, `ffprobe` checks and pause detection.
 - `internal/edl`: the EDL model, its validation and the time map between the source and the edited result.
+- `prompts`: the embedded prompt files of the LLM tasks.
 - `web`: the embedded templates and static files.
 
 ## Requirements

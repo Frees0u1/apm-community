@@ -6,7 +6,14 @@ data_dir = "data"
 provider = "none"
 
 [llm]
-provider = "none"
+provider = "openai_compatible"
+# A local Ollama server. The server connects on the first request, never at start.
+base_url = "http://127.0.0.1:11434/v1"
+model = "qwen2.5:7b"
+timeout = "60s"
+
+# Optional: a model for one task. A task that is not here uses "model".
+[llm.models]
 
 [pauses]
 # A silence of at least this length is a pause.

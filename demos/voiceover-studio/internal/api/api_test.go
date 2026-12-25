@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"voiceover-studio/internal/edl"
+	"voiceover-studio/internal/provider"
 	"voiceover-studio/internal/store"
 	"voiceover-studio/web"
 )
@@ -38,12 +40,18 @@ func fakeConvert(_ context.Context, src, dst string) error {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	return newEnvLLM(t, "fake", &provider.FakeLLM{})
+}
+
+// newEnvLLM builds a test server with the given LLM provider.
+func newEnvLLM(t *testing.T, llmName string, llm provider.LLM) *env {
+	t.Helper()
 	data := t.TempDir()
 	st, err := store.New(data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(web.FS, "none", "fake", st, "ffmpeg", "ffprobe", edl.Settings{MinPauseMS: 700, KeepPauseMS: 300, ThresholdDB: -40})
+	s, err := New(web.FS, "none", llmName, llm, st, "ffmpeg", "ffprobe", edl.Settings{MinPauseMS: 700, KeepPauseMS: 300, ThresholdDB: -40})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,6 +75,10 @@ func (e *env) do(req *http.Request) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, req)
 	return rec
+}
+
+func (e *env) get(path string) *httptest.ResponseRecorder {
+	return e.do(httptest.NewRequest("GET", path, nil))
 }
 
 func (e *env) postForm(path string, v url.Values) *httptest.ResponseRecorder {
@@ -104,7 +116,7 @@ func uploadReq(path, mimeType string, content []byte) *http.Request {
 
 func TestIndex(t *testing.T) {
 	e := newEnv(t)
-	rec := e.do(httptest.NewRequest("GET", "/", nil))
+	rec := e.get("/")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
@@ -115,12 +127,15 @@ func TestIndex(t *testing.T) {
 	if !strings.Contains(body, "<code>fake</code>") {
 		t.Errorf("provider name missing: %s", body)
 	}
+	if !strings.Contains(body, `href="/settings"`) {
+		t.Errorf("settings link missing: %s", body)
+	}
 }
 
 func TestStatic(t *testing.T) {
 	e := newEnv(t)
 	for _, f := range []string{"style.css", "recorder.js", "teleprompter.js"} {
-		rec := e.do(httptest.NewRequest("GET", "/static/"+f, nil))
+		rec := e.get("/static/" + f)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s status = %d", f, rec.Code)
 		}
@@ -129,16 +144,110 @@ func TestStatic(t *testing.T) {
 
 func TestUnknownPath(t *testing.T) {
 	e := newEnv(t)
-	rec := e.do(httptest.NewRequest("GET", "/nope", nil))
+	rec := e.get("/nope")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d", rec.Code)
+	}
+}
+
+// deadListenerURL returns a base URL where nothing listens.
+func deadListenerURL(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return "http://" + addr + "/v1"
+}
+
+func TestNoServerStartAndSettings(t *testing.T) {
+	llm, err := provider.NewLLM(provider.LLMOptions{
+		Name: provider.NameOpenAICompatible, BaseURL: deadListenerURL(t), Model: "m", Timeout: 500 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newEnvLLM(t, "openai_compatible", llm)
+
+	if rec := e.get("/"); rec.Code != http.StatusOK {
+		t.Fatalf("start page status = %d", rec.Code)
+	}
+
+	rec := e.get("/settings")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("settings status = %d", rec.Code)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "not available") || strings.Contains(body, ">available<") {
+		t.Errorf("want not available: %s", body)
+	}
+	if d := e.srv.probe(httptest.NewRequest("GET", "/settings", nil)); d.LLMAvailable {
+		t.Errorf("LLMAvailable = true, want false")
+	}
+}
+
+func TestSettingsNoneProvider(t *testing.T) {
+	llm, err := provider.NewLLM(provider.LLMOptions{Name: provider.NameNone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newEnvLLM(t, "none", llm)
+	rec := e.get("/settings")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "not available") {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSettingsListsModels(t *testing.T) {
+	e := newEnvLLM(t, "fake", &provider.FakeLLM{ModelList: []string{"llama3", "qwen"}})
+	rec := e.get("/settings")
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, "<code>llama3</code>") || !strings.Contains(body, "<code>qwen</code>") {
+		t.Fatalf("status %d: %s", rec.Code, body)
+	}
+	if strings.Contains(body, "not available") {
+		t.Errorf("must not say not available: %s", body)
+	}
+	if d := e.srv.probe(httptest.NewRequest("GET", "/settings", nil)); !d.LLMAvailable || len(d.Models) != 2 {
+		t.Errorf("data = %+v", d)
+	}
+}
+
+func TestSettingsModelsError(t *testing.T) {
+	e := newEnvLLM(t, "fake", &provider.FakeLLM{ModelsErr: errors.New("down")})
+	if rec := e.get("/settings"); !strings.Contains(rec.Body.String(), "not available") {
+		t.Errorf("body: %s", rec.Body.String())
+	}
+}
+
+func TestSettingsFallsBackToModelsEndpoint(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			_, _ = w.Write([]byte(`{"data":[{"id":"fallback-model"}]}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer up.Close()
+	llm, err := provider.NewLLM(provider.LLMOptions{
+		Name: provider.NameOpenAICompatible, BaseURL: up.URL + "/v1", Model: "m", Timeout: time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newEnvLLM(t, "openai_compatible", llm)
+	if body := e.get("/settings").Body.String(); !strings.Contains(body, "fallback-model") {
+		t.Errorf("body: %s", body)
 	}
 }
 
 func TestCreateProjectAndList(t *testing.T) {
 	e := newEnv(t)
 	id := e.newProject(t, "My <b>show</b>")
-	rec := e.do(httptest.NewRequest("GET", "/", nil))
+	rec := e.get("/")
 	if !strings.Contains(rec.Body.String(), "/projects/"+id) {
 		t.Errorf("list misses the project: %s", rec.Body)
 	}
@@ -180,7 +289,7 @@ func TestSaveScriptAndPage(t *testing.T) {
 	if err != nil || p.Script != "Hello <script>x</script> world" {
 		t.Fatalf("project = %+v, %v", p, err)
 	}
-	page := e.do(httptest.NewRequest("GET", "/projects/"+id, nil))
+	page := e.get("/projects/" + id)
 	if page.Code != http.StatusOK {
 		t.Fatalf("page status = %d", page.Code)
 	}
@@ -221,7 +330,7 @@ func TestUploadAllowedTypes(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(e.data, "projects", id, "project.json")); err != nil {
 		t.Errorf("project.json missing: %v", err)
 	}
-	rec := e.do(httptest.NewRequest("GET", "/projects/"+id+"/recordings/"+r.ID+"/master.wav", nil))
+	rec := e.get("/projects/" + id + "/recordings/" + r.ID + "/master.wav")
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "audio/wav" || rec.Body.String() != "WAV:data" {
 		t.Errorf("master reply = %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body)
 	}
@@ -247,13 +356,13 @@ func TestUploadRefusals(t *testing.T) {
 		if rec := e.do(uploadReq("/projects/"+bad+"/recordings", "audio/webm", []byte("x"))); rec.Code != http.StatusNotFound {
 			t.Errorf("project %q status = %d", bad, rec.Code)
 		}
-		if rec := e.do(httptest.NewRequest("GET", "/projects/"+bad, nil)); rec.Code != http.StatusNotFound {
+		if rec := e.get("/projects/" + bad); rec.Code != http.StatusNotFound {
 			t.Errorf("page %q status = %d", bad, rec.Code)
 		}
 		if rec := e.postForm("/projects/"+bad+"/script", url.Values{"script": {"x"}}); rec.Code != http.StatusNotFound {
 			t.Errorf("script %q status = %d", bad, rec.Code)
 		}
-		if rec := e.do(httptest.NewRequest("GET", "/projects/"+id+"/recordings/"+bad+"/master.wav", nil)); rec.Code != http.StatusNotFound {
+		if rec := e.get("/projects/" + id + "/recordings/" + bad + "/master.wav"); rec.Code != http.StatusNotFound {
 			t.Errorf("master %q status = %d", bad, rec.Code)
 		}
 	}
@@ -291,7 +400,7 @@ func TestUploadWithoutFfmpeg(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d", rec.Code)
 	}
-	if page := e.do(httptest.NewRequest("GET", "/projects/"+id, nil)); page.Code != http.StatusOK {
+	if page := e.get("/projects/" + id); page.Code != http.StatusOK {
 		t.Fatalf("page status = %d", page.Code)
 	}
 }

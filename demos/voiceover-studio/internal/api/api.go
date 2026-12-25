@@ -17,6 +17,7 @@ import (
 
 	"voiceover-studio/internal/edl"
 	"voiceover-studio/internal/pipeline"
+	"voiceover-studio/internal/provider"
 	"voiceover-studio/internal/store"
 )
 
@@ -25,8 +26,10 @@ const (
 	maxUpload = 100 << 20
 	// maxScript limits the size of a script.
 	maxScript = 1 << 20
-	// maxForm limits the body of the small forms.
-	maxForm = maxScript + 4096
+	// maxForm limits the body of the small forms. A form encodes each byte of
+	// a script as up to 3 bytes ("%XX"), so the limit holds 3*maxScript. The
+	// handlers still check len(script) > maxScript after they parse the form.
+	maxForm = 3*maxScript + 4096
 )
 
 // allowed maps an accepted MIME type to the file extension of the original.
@@ -48,6 +51,7 @@ type Server struct {
 	web       fs.FS
 	asr       string
 	llm       string
+	llmP      provider.LLM
 	store     *store.Store
 	convert   Converter // nil when ffmpeg is missing
 	detect    Detector  // nil when ffmpeg or ffprobe is missing
@@ -55,15 +59,16 @@ type Server struct {
 	maxUpload int64
 }
 
-// New builds a Server from an FS that holds templates/ and static/.
+// New builds a Server from an FS that holds templates/ and static/. It makes
+// no call to the LLM.
 // ffmpegPath may be empty: the pages work and uploads return an error.
 // Pause detection needs ffmpegPath and ffprobePath. Without both, it returns an error.
-func New(web fs.FS, asrName, llmName string, st *store.Store, ffmpegPath, ffprobePath string, pauses edl.Settings) (*Server, error) {
+func New(web fs.FS, asrName, llmName string, llm provider.LLM, st *store.Store, ffmpegPath, ffprobePath string, pauses edl.Settings) (*Server, error) {
 	t, err := template.ParseFS(web, "templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
-	s := &Server{tmpl: t, web: web, asr: asrName, llm: llmName, store: st, maxUpload: maxUpload, jobs: newRegistry(maxJobs)}
+	s := &Server{tmpl: t, web: web, asr: asrName, llm: llmName, llmP: llm, store: st, maxUpload: maxUpload, jobs: newRegistry(maxJobs)}
 	if ffmpegPath != "" {
 		s.convert = func(ctx context.Context, src, dst string) error {
 			return pipeline.ToMaster(ctx, ffmpegPath, src, dst)
@@ -82,9 +87,13 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/", http.FileServerFS(s.web))
 	mux.HandleFunc("GET /{$}", s.index)
+	mux.HandleFunc("GET /settings", s.settings)
 	mux.HandleFunc("POST /projects", s.createProject)
 	mux.HandleFunc("GET /projects/{id}", s.project)
 	mux.HandleFunc("POST /projects/{id}/script", s.saveScript)
+	mux.HandleFunc("GET /projects/{id}/polish/status", s.polishStatus)
+	mux.HandleFunc("POST /projects/{id}/polish", s.polish)
+	mux.HandleFunc("POST /projects/{id}/polish/accept", s.polishAccept)
 	mux.HandleFunc("POST /projects/{id}/recordings", s.upload)
 	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/master.wav", s.master)
 	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/pauses", s.startPauses)
@@ -98,6 +107,45 @@ func (s *Server) render(w http.ResponseWriter, name string, data any) {
 	if err := s.tmpl.ExecuteTemplate(w, name, data); err != nil {
 		http.Error(w, "render failed", http.StatusInternalServerError)
 	}
+}
+
+// baseURLer is an optional interface of an LLM that has a base URL.
+type baseURLer interface{ BaseURL() string }
+
+// SettingsData is the template data of the settings page. LLM buttons use
+// LLMAvailable to set the disabled attribute.
+type SettingsData struct {
+	ASR          string
+	LLM          string
+	BaseURL      string
+	LLMAvailable bool
+	Models       []string
+	Error        string
+}
+
+// probe asks the LLM server for its models. The call uses the timeout of the
+// provider. It runs only when the page is requested.
+func (s *Server) probe(r *http.Request) SettingsData {
+	d := SettingsData{ASR: s.asr, LLM: s.llm}
+	if b, ok := s.llmP.(baseURLer); ok {
+		d.BaseURL = b.BaseURL()
+	}
+	lister, ok := s.llmP.(provider.ModelLister)
+	if !ok {
+		return d
+	}
+	models, err := lister.Models(r.Context())
+	if err != nil {
+		d.Error = err.Error()
+		return d
+	}
+	d.LLMAvailable = true
+	d.Models = models
+	return d
+}
+
+func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
+	s.render(w, "settings.html", s.probe(r))
 }
 
 func (s *Server) index(w http.ResponseWriter, _ *http.Request) {
