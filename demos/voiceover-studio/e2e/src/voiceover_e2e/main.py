@@ -472,6 +472,16 @@ class Check:
         root.locator(".transcript-cancel").click()
         nothing_selected()
 
+        # 试听所选 starts the preview, and it keeps the selection.
+        select_with_shift()
+        both_selected()
+        root.locator(".transcript-audition-selected").click()
+        expect(root.locator(".preview-play")).to_have_text("停止")
+        both_selected()
+        expect(root.locator(".preview-play")).to_have_text("播放", timeout=10000)
+        root.locator(".transcript-cancel").click()
+        nothing_selected()
+
         # 删除所选 cuts both units.
         select_with_shift()
         both_selected()
