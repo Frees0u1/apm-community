@@ -261,9 +261,10 @@ func (s *Server) runDetection(j *job, pid, rid, file string) {
 		return
 	}
 	asrError := ""
+	var words []provider.Word
 	if withASR {
 		j.update(func(st *jobState) { st.Progress = 0.5 })
-		merged, err := s.alignSpeech(ctx, file, script, e)
+		merged, w, err := s.alignSpeech(ctx, file, script, e)
 		if err != nil {
 			log.Printf("speech recognition %s/%s: %v", pid, rid, err)
 			asrError = asrFailedText
@@ -272,12 +273,16 @@ func (s *Server) runDetection(j *job, pid, rid, file string) {
 			}
 		} else {
 			e = merged
+			words = w
 		}
 	}
 	b, err := json.MarshalIndent(e, "", "  ")
 	if err == nil {
 		unlock := s.lockEDL(pid, rid)
 		err = s.store.SaveEDL(pid, rid, b)
+		if err == nil {
+			s.saveTranscript(pid, rid, words, skipped, asrError)
+		}
 		unlock()
 	}
 	if err != nil {
@@ -293,10 +298,11 @@ func (s *Server) runDetection(j *job, pid, rid, file string) {
 
 // alignSpeech transcribes the master file, compares the words with the script
 // and merges the resulting segments and missing lines into base.
-func (s *Server) alignSpeech(ctx context.Context, file, script string, base edl.EDL) (edl.EDL, error) {
+// It also returns the recognized words.
+func (s *Server) alignSpeech(ctx context.Context, file, script string, base edl.EDL) (edl.EDL, []provider.Word, error) {
 	words, err := s.asrP.Transcribe(ctx, file)
 	if err != nil {
-		return edl.EDL{}, err
+		return edl.EDL{}, nil, err
 	}
 	var res align.Result
 	if strings.TrimSpace(script) == "" {
@@ -307,9 +313,39 @@ func (s *Server) alignSpeech(ctx context.Context, file, script string, base edl.
 	merged := edl.Merge(base, res.Segments)
 	merged.MissingLines = res.Missing
 	if err := merged.Validate(); err != nil {
-		return edl.EDL{}, fmt.Errorf("merged edl: %w", err)
+		return edl.EDL{}, nil, fmt.Errorf("merged edl: %w", err)
 	}
-	return merged, nil
+	return merged, words, nil
+}
+
+// transcriptFile is the content of transcript.json. After a detection without
+// recognized text, Units is empty and one reason text explains why.
+type transcriptFile struct {
+	Units      []provider.Word `json:"units"`
+	Text       string          `json:"text,omitempty"`
+	ASRSkipped string          `json:"asr_skipped,omitempty"`
+	ASRError   string          `json:"asr_error,omitempty"`
+}
+
+// saveTranscript replaces transcript.json of a recording. The caller holds the
+// EDL lock. When the write fails, the job logs the error and removes the old
+// file, so an old transcript never stays next to a new EDL.
+func (s *Server) saveTranscript(pid, rid string, words []provider.Word, skipped, asrError string) {
+	t := transcriptFile{Units: []provider.Word{}, ASRSkipped: skipped, ASRError: asrError}
+	if len(words) > 0 {
+		t.Units = words
+		t.Text = align.JoinText(words)
+	}
+	b, err := json.Marshal(t)
+	if err == nil {
+		err = s.store.SaveTranscript(pid, rid, b)
+	}
+	if err != nil {
+		log.Printf("save transcript %s/%s: %v", pid, rid, err)
+		if err := s.store.RemoveTranscript(pid, rid); err != nil {
+			log.Printf("remove transcript %s/%s: %v", pid, rid, err)
+		}
+	}
 }
 
 // pauseEvents streams the state of the job as server-sent events:
@@ -377,6 +413,42 @@ func (s *Server) pauseEvents(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+// transcriptJSON returns the stored transcript of a recording. It answers 404
+// when no transcript exists or when the file holds no units. The 404 body is JSON
+// with the fixed reason that the detection stored, empty when there is none.
+func (s *Server) transcriptJSON(w http.ResponseWriter, r *http.Request) {
+	notFound := func(reason string) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "没有识别文本", "reason": reason})
+	}
+	b, err := s.store.LoadTranscript(r.PathValue("id"), r.PathValue("rid"))
+	if errors.Is(err, store.ErrNotFound) {
+		notFound("")
+		return
+	}
+	if err != nil {
+		http.Error(w, "读取失败", http.StatusInternalServerError)
+		return
+	}
+	var t transcriptFile
+	if err := json.Unmarshal(b, &t); err != nil {
+		log.Printf("parse transcript: %v", err)
+		http.Error(w, "读取失败", http.StatusInternalServerError)
+		return
+	}
+	if len(t.Units) == 0 {
+		reason := t.ASRError
+		if reason == "" {
+			reason = t.ASRSkipped
+		}
+		notFound(reason)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(b)
 }
 
 // edlJSON returns the stored EDL of a recording.
