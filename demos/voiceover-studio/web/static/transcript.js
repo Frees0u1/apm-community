@@ -15,6 +15,7 @@
   "use strict";
 
   var panels = new WeakMap();
+  var nextId = 0; // the id of the last edit request, so a result matches its request
 
   // Characters that run together with no space: CJK text and full-width punctuation.
   // The rule matches JoinText in internal/align/join.go.
@@ -30,7 +31,7 @@
   function state(root) {
     var st = panels.get(root);
     if (!st) {
-      st = { stale: true, loading: false, units: [], text: "", removed: [], suggested: [], sel: null, pending: false };
+      st = { stale: true, loading: false, units: [], text: "", removed: [], suggested: [], sel: null, pending: null };
       panels.set(root, st);
     }
     return st;
@@ -233,20 +234,25 @@
       root.dispatchEvent(new CustomEvent("transcript:audition", { bubbles: true, detail: r }));
       return;
     }
-    st.pending = true;
+    // One edit at a time: a second press while a request runs starts nothing.
+    if (st.pending !== null) return;
+    nextId += 1;
+    st.pending = nextId;
     root.dispatchEvent(new CustomEvent("transcript:edit", {
-      bubbles: true, detail: { action: action, start: r.start, end: r.end }
+      bubbles: true, detail: { id: nextId, action: action, start: r.start, end: r.end }
     }));
   }
 
-  // review.js tells the result of each request it sends.
+  // review.js tells the result of each request it sends, with the id of the request.
+  // Only the event with the id of the pending edit counts. The result of another
+  // request, such as 接受 in the segment list, leaves the pending edit alone.
   document.addEventListener("review:sent", function (ev) {
     var root = ev.target;
     if (!root || !root.classList || !root.classList.contains("review")) return;
     var st = state(root);
-    if (!st.pending) return;
-    st.pending = false;
-    if (ev.detail && ev.detail.ok) clear(root, st);
+    if (st.pending === null || !ev.detail || ev.detail.id !== st.pending) return;
+    st.pending = null;
+    if (ev.detail.ok) clear(root, st);
   });
 
   var DRAG_PX = 3;

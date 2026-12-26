@@ -155,13 +155,16 @@
 
   // send posts one JSON request. It redraws from the reply. On a 409 it shows the
   // server message and loads the EDL again. It never retries.
-  // At the end it sends "review:sent" on the root with {ok}, so a caller such as
-  // transcript.js can keep its state when the request did not succeed.
-  function send(root, url, body, isCut) {
+  // At the end it sends "review:sent" on the root with {ok, id}, so a caller such as
+  // transcript.js can keep its state when the request did not succeed. The id is the
+  // one that the caller gave (undefined for the buttons of the segment list). A caller
+  // acts only on the event with its own id: a request that send() drops because it is
+  // busy sends its own event at once, and it must not end the request that runs.
+  function send(root, url, body, isCut, id) {
     var st = panels.get(root);
     var ok = false;
     if (st.busy) {
-      root.dispatchEvent(new CustomEvent("review:sent", { bubbles: true, detail: { ok: false } }));
+      root.dispatchEvent(new CustomEvent("review:sent", { bubbles: true, detail: { ok: false, id: id } }));
       return;
     }
     st.busy = true;
@@ -192,7 +195,7 @@
     }).then(function () {
       st.busy = false;
       root.classList.remove("review-busy");
-      root.dispatchEvent(new CustomEvent("review:sent", { bubbles: true, detail: { ok: ok } }));
+      root.dispatchEvent(new CustomEvent("review:sent", { bubbles: true, detail: { ok: ok, id: id } }));
     });
   }
 
@@ -204,10 +207,14 @@
     var d = ev.detail;
     var url = root && (d && d.action === "restore" ? root.dataset.restore : root.dataset.cut);
     if (!st || !st.edl || !url || !d || !(d.start < d.end)) {
-      if (root) root.dispatchEvent(new CustomEvent("review:sent", { bubbles: true, detail: { ok: false } }));
+      if (root) {
+        root.dispatchEvent(new CustomEvent("review:sent", {
+          bubbles: true, detail: { ok: false, id: d && d.id }
+        }));
+      }
       return;
     }
-    send(root, url, { start: d.start, end: d.end, snap: true }, false);
+    send(root, url, { start: d.start, end: d.end, snap: true }, false, d.id);
   });
 
   function currentSelection(st) {

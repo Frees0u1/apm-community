@@ -505,6 +505,26 @@ class Check:
         check_cut(True, "the Delete key")
         restore_all("恢复所选 after the Delete key")
 
+        # A second request while the cut runs must not end the first one. In one task
+        # the page gets the Delete key twice, then a click on 接受 in the segment list.
+        # The cut is still in flight, so review.js drops the click and sends a result
+        # for it at once. The selection must clear after the result of the cut.
+        select_with_shift()
+        both_selected()
+        p.evaluate(
+            """() => {
+                const text = document.querySelector(".review .transcript-text");
+                for (let i = 0; i < 2; i++) {
+                    text.dispatchEvent(new KeyboardEvent("keydown", {
+                        key: "Delete", bubbles: true, cancelable: true }));
+                }
+                document.querySelector(".review .review-accept").click();
+            }"""
+        )
+        nothing_selected()
+        check_cut(True, "the Delete key twice with a click on 接受")
+        restore_all("恢复所选 after the double Delete key")
+
     def review(self) -> None:
         p = self.page
         root = p.locator(".review").first
