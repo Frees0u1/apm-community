@@ -43,7 +43,7 @@ const (
 // form that Tokenize gives, with no space.
 var defaultFillers = []string{
 	"um", "umm", "uh", "uhh", "er", "erm", "ah", "hmm", "hm", "mm", "mmm", "uhm",
-	"嗯", "呃", "啊", "额", "那个",
+	"嗯", "呃", "啊", "额", "那个", "就是",
 }
 
 // Options changes the behavior of Align. A zero field selects its default.
@@ -87,14 +87,11 @@ func Align(script string, words []provider.Word, opts Options) Result {
 	if opts.MinTokens <= 0 {
 		opts.MinTokens = DefaultMinTokens
 	}
-	fillers := map[string]bool{}
 	list := opts.Fillers
 	if list == nil {
 		list = defaultFillers
 	}
-	for _, f := range list {
-		fillers[strings.Join(Tokenize(f), "")] = true
-	}
+	fillers := newFillerSet(list)
 
 	var lines []scriptLine
 	for i, raw := range strings.Split(script, "\n") {
@@ -114,14 +111,20 @@ func Align(script string, words []provider.Word, opts Options) Result {
 			wordMatched[stream[j].word] = true
 		}
 	}
-	isFiller := func(w int) bool {
-		return fillers[strings.Join(Tokenize(words[w].Text), "")]
+	// A filler is a run of whole words that no reading uses. A filler of more
+	// than one character can span adjacent words.
+	fillerRuns := matchFillers(words, fillers, wordMatched)
+	inFiller := make([]bool, len(words))
+	for first, fr := range fillerRuns {
+		for w := first; w <= fr.last; w++ {
+			inFiller[w] = true
+		}
 	}
 	for _, r := range readings {
 		for w := stream[r.first].word; w <= stream[r.end].word; w++ {
 			// An unmatched filler inside a reading is a filler cut. Any other
 			// unmatched word is a recognition error inside the reading.
-			if wordMatched[w] || !isFiller(w) {
+			if wordMatched[w] || !inFiller[w] {
 				inReading[w] = true
 			}
 		}
@@ -169,12 +172,14 @@ func Align(script string, words []provider.Word, opts Options) Result {
 			// Punctuation only: it does not break a run.
 		case inReading[w]:
 			flush()
-		case isFiller(w):
+		case inFiller[w]:
 			flush()
-			free = append(free, edl.Segment{
-				Start: words[w].Start, End: words[w].End,
-				Action: edl.ActionCut, Reason: edl.ReasonFiller, Confidence: ConfFiller,
-			})
+			if fr, ok := fillerRuns[w]; ok {
+				free = append(free, edl.Segment{
+					Start: words[w].Start, End: words[fr.last].End,
+					Action: edl.ActionCut, Reason: edl.ReasonFiller, Confidence: ConfFiller,
+				})
+			}
 		default:
 			if run < 0 {
 				run = w
