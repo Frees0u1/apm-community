@@ -1,0 +1,28 @@
+# Run Voiceover Studio with Docker. In this folder: docker compose up -d --build
+# Open http://127.0.0.1:8080
+services:
+  voiceover-studio:
+    build: .
+    ports:
+      # Loopback only. Other hosts on the network cannot reach the server.
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - data:/data
+      # Put whisper.cpp model files in ./models (level 1).
+      - ./models:/models:ro
+      # Optional. Make config.local.toml first, then remove the "#".
+      # If the file is missing, Docker makes a folder in its place and the server stops.
+      # - ./config.local.toml:/app/config.local.toml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      # Ollama on the host (level 2).
+      VOICEOVER_STUDIO_LLM_BASE_URL: http://host.docker.internal:11434/v1
+      # Level 1. Set these in the shell or in a .env file. An empty value keeps the default.
+      VOICEOVER_STUDIO_ASR_PROVIDER: ${VOICEOVER_STUDIO_ASR_PROVIDER:-none}
+      VOICEOVER_STUDIO_ASR_MODEL: ${VOICEOVER_STUDIO_ASR_MODEL:-}
+      VOICEOVER_STUDIO_ASR_LANGUAGE: ${VOICEOVER_STUDIO_ASR_LANGUAGE:-}
+    restart: unless-stopped
+
+volumes:
+  data:
