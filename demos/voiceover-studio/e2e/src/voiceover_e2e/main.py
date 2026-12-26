@@ -19,6 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from playwright.sync_api import Page, Playwright, expect, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from voiceover_e2e.server import make_audio, module_dir, running_studio, work_dir
 
@@ -137,30 +138,41 @@ class Check:
         if got != SCRIPT:
             raise StepError(f"the script did not stay after the reload: got {got!r}")
 
-    def record(self) -> None:
-        """Use the fake microphone. If it gives no recording, upload the same audio."""
+    def record_with_microphone(self) -> str:
+        """Record with the fake microphone. Returns "" on success, else the reason it failed."""
         p = self.page
         button = p.locator("#rec-toggle")
         button.click()
-        # The fake file is 7 s long. Record past 7 s so both silences are inside.
-        p.wait_for_function(
-            """() => document.querySelector("#rec-toggle").dataset.state === "error" ||
-              /正在录音 0:0[89]/.test(document.querySelector("#rec-status").textContent)""",
-            timeout=RECORD_MS,
-        )
-        if button.get_attribute("data-state") != "error":
-            button.click()
+        try:
+            # The fake file is 7 s long. Record past 7 s so both silences are inside.
             p.wait_for_function(
                 """() => document.querySelector("#rec-toggle").dataset.state === "error" ||
-                  document.querySelectorAll("#recordings .rec-item").length > 0""",
+                  /正在录音 0:0[89]/.test(document.querySelector("#rec-status").textContent)""",
+                timeout=RECORD_MS,
             )
-        if button.get_attribute("data-state") != "error":
+            if button.get_attribute("data-state") != "error":
+                button.click()
+                p.wait_for_function(
+                    """() => document.querySelector("#rec-toggle").dataset.state === "error" ||
+                      document.querySelectorAll("#recordings .rec-item").length > 0""",
+                )
+        except PlaywrightTimeoutError:
+            return "the recording did not start or did not finish in time"
+        if button.get_attribute("data-state") == "error":
+            return (p.locator("#rec-status").text_content() or "").strip()
+        return ""
+
+    def record(self) -> None:
+        """Use the fake microphone. If it gives no recording, upload the same audio."""
+        p = self.page
+        reason = self.record_with_microphone()
+        if not reason:
             print("note: recorded with the Chromium fake microphone", flush=True)
             self.notes.append("Recording path: Chromium fake microphone.")
         else:
-            msg = p.locator("#rec-status").text_content().strip()
             print(
-                f"note: no recording from the fake microphone ({msg}); using the upload", flush=True
+                f"note: no recording from the fake microphone ({reason}); using the upload",
+                flush=True,
             )
             self.notes.append(
                 "Recording path: upload fallback (the fake microphone gave no recording)."
@@ -350,8 +362,12 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     out = (args.out or module_dir() / "e2e-out").resolve()
     out.mkdir(parents=True, exist_ok=True)
-    # Ctrl-C and a TERM signal both unwind through the finally blocks below.
+    # An old screenshot must never sit next to the summary of a new run.
+    for old in (*out.glob("*.png"), out / "summary.md"):
+        old.unlink(missing_ok=True)
+    # Ctrl-C, TERM and HUP (a closed terminal) all unwind through the finally blocks below.
     signal.signal(signal.SIGTERM, _term)
+    signal.signal(signal.SIGHUP, _term)
     check: Check | None = None
     try:
         with work_dir() as work, running_studio(work) as studio, sync_playwright() as pw:

@@ -87,8 +87,10 @@ def running_studio(work: Path) -> Iterator[Studio]:
     addr = free_addr()
     data = work / "data"
     data.mkdir()
+    # Drop every VOICEOVER_STUDIO_* variable of the developer, so that only the values
+    # below and the embedded defaults apply.
     env = {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if not k.startswith("VOICEOVER_STUDIO_")},
         "VOICEOVER_STUDIO_ADDR": addr,
         "VOICEOVER_STUDIO_DATA_DIR": str(data),
         "VOICEOVER_STUDIO_ASR_PROVIDER": "fake",

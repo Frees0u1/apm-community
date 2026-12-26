@@ -51,9 +51,11 @@ jobs:
           fi
           # A first push has a before value of zeros. A force push can leave
           # a before commit that is missing. Run in both cases.
+          # The job also depends on uv.lock (the Playwright and Chromium version),
+          # pyproject.toml (the workspace members) and this workflow file.
           if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "$base" "$HEAD_SHA" | grep -q '^demos/voiceover-studio/'; then
+          elif git diff --name-only "$base" "$HEAD_SHA" | grep -qE '^(demos/voiceover-studio/|uv\.lock$|pyproject\.toml$|\.github/workflows/ci\.yml$)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
