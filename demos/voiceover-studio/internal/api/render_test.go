@@ -589,6 +589,29 @@ func TestProjectPageHasRender(t *testing.T) {
 	}
 }
 
+// The "find pauses first" hint is hidden in the markup. render.js shows it
+// when edl.json answers 404.
+func TestRenderHintHiddenByDefault(t *testing.T) {
+	e := newEnv(t)
+	pid := e.newProject(t, "A")
+	rec := e.do(uploadReq("/projects/"+pid+"/recordings", "audio/webm", []byte("data")))
+	body := rec.Body.String()
+	// Attributes keep a space between them, so the markup stays valid HTML.
+	for _, want := range []string{`class="pauses" data-start=`, `class="review" data-audio=`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("fragment misses %q", want)
+		}
+	}
+	i := strings.Index(body, `class="render-hint`)
+	if i < 0 {
+		t.Fatalf("fragment lacks the render hint: %s", body)
+	}
+	end := strings.Index(body[i:], ">")
+	if !strings.Contains(body[i:i+end], "hidden") {
+		t.Errorf("render hint is visible in the markup: %s", body[i:i+end])
+	}
+}
+
 // After an upload, the new recording list has its Render control too.
 func TestUploadFragmentHasRender(t *testing.T) {
 	e := newEnv(t)
