@@ -313,6 +313,52 @@ go test ./...
 
 From the repository root, add `-C demos/voiceover-studio` after `go`. For example: `go -C demos/voiceover-studio test ./...`.
 
+## Browser check of the main flow
+
+The check drives Chromium through the main flow of the pages. It is a Python tool in `e2e/`. It is a member of the uv workspace of the repository.
+
+Run a browser check for each change to `web/`, `internal/api/` or `e2e/`.
+
+Prerequisites:
+
+- Go, to build the server.
+- ffmpeg and ffprobe, as for the server.
+- Chromium for Playwright 1.61. If it is not on the machine, run `uv run playwright install chromium`. In a fresh Linux environment, add `--with-deps`.
+
+Run it from the repository root:
+
+```sh
+uv sync --all-packages
+uv run voiceover-e2e
+```
+
+Options: `--out <folder>` sets the output folder. `--headed` shows the browser window.
+
+What the command does:
+
+1. It builds `./cmd/server` into a temporary folder.
+2. It starts the server on a free loopback port. The temporary folder is the working directory, so `config.local.toml` is not read. The data folder is temporary. The ASR and LLM providers are `fake`. No Ollama and no whisper.cpp model are needed.
+3. It runs these steps and prints `ok <step>` for each one: make a project, save the script and reload, record, find pauses (查找停顿), review (审阅) with one accept, one reject and one manual cut, play (播放) in 原声 and 处理后, and render (渲染) with a check of the WAV and MP3 links.
+4. It stops the server and deletes the temporary folders. This also happens after a failure and after Ctrl-C.
+
+The command stops at the first broken step. It prints `FAIL <step>: <reason>` and exits with code 1. These events fail a step:
+
+- a console error or an uncaught page error,
+- a failed request, or an answer with status 400 or higher, for a request that the page makes,
+- a step that does not reach its expected state in its time limit.
+
+One answer is allowed: `edl.json` answers 404 before the first pause detection. The review panel uses this answer as "no pauses found yet".
+
+Test audio: the command makes a 7 s WAV file with ffmpeg at run time. It holds a 440 Hz tone that is on for 1.5 s and off for 1.5 s, so it has two silences longer than `min_pause_ms`. It holds no voice. No audio file is in git. This is the filter:
+
+```sh
+ffmpeg -f lavfi -i "sine=frequency=440:duration=7,volume='lt(mod(t,3),1.5)':eval=frame" -ar 48000 -ac 1 -c:a pcm_s16le tones.wav
+```
+
+Recording: Chromium records this file with its fake microphone. If the fake microphone gives no recording, the command sends the same audio (as WebM) to `POST /projects/{id}/recordings`. It prints a `note:` line that says which path it used.
+
+Output: the folder `e2e-out/` in this folder (git ignores it) holds `summary.md` and the screenshots `project-*.png`, `review-*.png` and `render-*.png`, each at 1280 px and at 390 px width. The command prints each path.
+
 ## Configuration
 
 The server reads three sources. A later source overrides an earlier source.

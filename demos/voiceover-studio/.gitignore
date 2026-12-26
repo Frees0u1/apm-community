@@ -2,4 +2,5 @@ config.local.toml
 /data/
 /server
 /models/
+/e2e-out/
 .env

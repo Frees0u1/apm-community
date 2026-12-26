@@ -1,0 +1,399 @@
+"""Drive Chromium through the main flow of Voiceover Studio.
+
+The check builds the server, starts it on a free loopback port with a temporary data
+directory and the fake ASR and LLM providers, and runs the steps in order. It stops at
+the first broken step, prints `FAIL <step>: <reason>` and exits with code 1. It writes
+screenshots and summary.md into --out.
+
+    uv run voiceover-e2e [--out DIR] [--headed]
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import signal
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from playwright.sync_api import Page, Playwright, expect, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
+from voiceover_e2e.server import make_audio, module_dir, running_studio, work_dir
+
+WIDE = 1280
+NARROW = 390
+SHORT_MS = 15_000
+RECORD_MS = 40_000
+DETECT_MS = 90_000
+RENDER_MS = 120_000
+
+SCRIPT = "大家好,欢迎来到这一期。\n今天我们检查配音工作室的主流程。\n谢谢收听。"
+
+# edl.json answers 404 until the first pause detection. The review panel treats that
+# as "no pauses found yet", so it is the one expected 4xx of the flow.
+EDL_URL = re.compile(r"/recordings/[^/]+/edl\.json$")
+
+POS_JS = """() => {
+  const t = document.querySelector(".review .preview-pos").textContent;
+  const m = /^(\\d+):(\\d+\\.\\d+)/.exec(t);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : -1;
+}"""
+
+
+class StepError(Exception):
+    pass
+
+
+class Check:
+    def __init__(self, pw: Playwright, base: str, out: Path, wav: Path, webm: Path, headed: bool):
+        self.base = base
+        self.out = out
+        self.webm = webm
+        self.pid = ""
+        self.issues: list[str] = []
+        self.rows: list[str] = []
+        self.notes: list[str] = []
+        self.shots: list[Path] = []
+        self.browser = pw.chromium.launch(
+            headless=not headed,
+            args=[
+                "--use-fake-ui-for-media-stream",
+                "--use-fake-device-for-media-stream",
+                f"--use-file-for-fake-audio-capture={wav}",
+                "--autoplay-policy=no-user-gesture-required",
+            ],
+        )
+        self.context = self.browser.new_context(
+            viewport={"width": WIDE, "height": 900},
+            permissions=["microphone"],
+            base_url=base,
+        )
+        self.page: Page = self.context.new_page()
+        self.page.set_default_timeout(SHORT_MS)
+        self.page.on("console", self._console)
+        self.page.on("pageerror", lambda e: self.issues.append(f"page error: {e}"))
+        self.page.on("requestfailed", self._failed)
+        self.page.on("response", self._response)
+
+    def close(self) -> None:
+        self.browser.close()
+
+    # Page problems. Any one of them fails the step that is running.
+    def _console(self, msg) -> None:
+        if msg.type != "error":
+            return
+        # Chromium logs a failed load as a console error. The expected 404 below is one.
+        if "404" in msg.text and EDL_URL.search(msg.location.get("url", "")):
+            return
+        self.issues.append(f"console error: {msg.text}")
+
+    def _failed(self, req) -> None:
+        reason = req.failure or ""
+        if "ERR_ABORTED" in reason:  # the page cancelled it, for example on a reload
+            return
+        self.issues.append(f"request failed: {req.url} ({reason})")
+
+    def _response(self, resp) -> None:
+        if resp.status == 404 and EDL_URL.search(resp.url):
+            return
+        if resp.status >= 400 and not resp.url.endswith("/favicon.ico"):
+            self.issues.append(f"request answered {resp.status}: {resp.url}")
+
+    def step(self, name: str, fn: Callable[[], None]) -> None:
+        start = time.monotonic()
+        before = len(self.issues)
+        try:
+            fn()
+            if len(self.issues) > before:
+                raise StepError(self.issues[before])
+        except Exception as e:
+            reason = " ".join(str(e).split())
+            if len(self.issues) > before and not isinstance(e, StepError):
+                reason += f" (first page problem: {self.issues[before]})"
+            self.rows.append(f"| {name} | FAIL | {reason} | {time.monotonic() - start:.1f} s |")
+            raise StepError(f"{name}: {reason}") from e
+        print(f"ok {name}", flush=True)
+        self.rows.append(f"| {name} | ok | | {time.monotonic() - start:.1f} s |")
+
+    # Steps
+    def make_project(self) -> None:
+        p = self.page
+        p.goto("/")
+        p.locator('form[action="/projects"] input[name=name]').fill("e2e check")
+        p.locator('form[action="/projects"] button[type=submit]').click()
+        p.wait_for_url(re.compile(r"/projects/[^/]+$"))
+        self.pid = p.url.rsplit("/", 1)[1]
+        expect(p.locator("#script")).to_be_visible()
+
+    def save_script(self) -> None:
+        p = self.page
+        p.locator("#script").fill(SCRIPT)
+        p.get_by_role("button", name="保存脚本").click()
+        expect(p.locator("#script-status")).not_to_be_empty()
+        p.reload()
+        got = p.locator("#script").input_value()
+        if got != SCRIPT:
+            raise StepError(f"the script did not stay after the reload: got {got!r}")
+
+    def record_with_microphone(self) -> str:
+        """Record with the fake microphone. Returns "" on success, else the reason it failed."""
+        p = self.page
+        button = p.locator("#rec-toggle")
+        button.click()
+        try:
+            # The fake file is 7 s long. Record past 7 s so both silences are inside.
+            p.wait_for_function(
+                """() => document.querySelector("#rec-toggle").dataset.state === "error" ||
+                  /正在录音 0:0[89]/.test(document.querySelector("#rec-status").textContent)""",
+                timeout=RECORD_MS,
+            )
+            if button.get_attribute("data-state") != "error":
+                button.click()
+                p.wait_for_function(
+                    """() => document.querySelector("#rec-toggle").dataset.state === "error" ||
+                      document.querySelectorAll("#recordings .rec-item").length > 0""",
+                )
+        except PlaywrightTimeoutError:
+            return "the recording did not start or did not finish in time"
+        if button.get_attribute("data-state") == "error":
+            return (p.locator("#rec-status").text_content() or "").strip()
+        return ""
+
+    def record(self) -> None:
+        """Use the fake microphone. If it gives no recording, upload the same audio."""
+        p = self.page
+        reason = self.record_with_microphone()
+        if not reason:
+            print("note: recorded with the Chromium fake microphone", flush=True)
+            self.notes.append("Recording path: Chromium fake microphone.")
+        else:
+            print(
+                f"note: no recording from the fake microphone ({reason}); using the upload",
+                flush=True,
+            )
+            self.notes.append(
+                "Recording path: upload fallback (the fake microphone gave no recording)."
+            )
+            resp = self.context.request.post(
+                f"{self.base}/projects/{self.pid}/recordings",
+                multipart={
+                    "audio": {
+                        "name": "take.webm",
+                        "mimeType": "audio/webm",
+                        "buffer": self.webm.read_bytes(),
+                    }
+                },
+            )
+            if resp.status != 200:
+                raise StepError(f"upload fallback: POST recordings answered {resp.status}")
+            p.reload()
+            expect(p.locator(".pauses-btn").first).to_be_visible()
+        self.shot("project")
+
+    def find_pauses(self) -> None:
+        p = self.page
+        p.locator(".pauses-btn").first.click()
+        p.wait_for_function(
+            """() => {
+              const r = document.querySelector(".pauses-result");
+              const s = document.querySelector(".pauses-status");
+              return (r && !r.hidden && r.textContent.includes("共 ")) ||
+                (s && s.dataset.state === "error");
+            }""",
+            timeout=DETECT_MS,
+        )
+        text = p.locator(".pauses-result").first.text_content() or ""
+        m = re.search(r"共 (\d+) 段", text)
+        if not m:
+            status = (p.locator(".pauses-status").first.text_content() or "").strip()
+            raise StepError(f"no summary of the pauses; the status says {status!r}")
+        if int(m.group(1)) < 1:
+            raise StepError("the summary shows 0 segments; the test audio has two silences")
+
+    def review(self) -> None:
+        p = self.page
+        root = p.locator(".review").first
+        root.locator(".review-open").click()
+        items = root.locator(".review-list li")
+        expect(items.first).to_be_visible()
+        count = items.count()
+        # Segment 0 is accepted and segment 1 is rejected. With one segment, the same
+        # one gets both decisions, one after the other.
+        reject_at = 1 if count > 1 else 0
+        for idx, button, decision in (
+            (0, ".review-accept", "accepted"),
+            (reject_at, ".review-reject", "rejected"),
+        ):
+            items.nth(idx).locator(button).click()
+            expect(items.nth(idx)).to_have_attribute("data-decision", decision)
+        wave = root.locator(".review-wave")
+        expect(wave.locator("canvas").first).to_be_visible()
+        # A drag that starts on a segment region does not select. Drag in the widest
+        # stretch that no segment covers.
+        edl = self.context.request.get(self.base + root.get_attribute("data-edl")).json()
+        total = edl["source_duration"]
+        edges = [0.0]
+        for seg in sorted(edl["segments"], key=lambda s: s["start"]):
+            edges += [seg["start"], seg["end"]]
+        edges.append(total)
+        gaps = [(b - a, a, b) for a, b in zip(edges[0::2], edges[1::2], strict=True)]
+        width, a, b = max(gaps)
+        if width < 0.3:
+            raise StepError(f"no free stretch of 0.3 s on the waveform for a manual cut: {gaps}")
+        mid, half = (a + b) / 2, min(width / 4, 0.3)
+        box = wave.bounding_box()
+        y = box["y"] + box["height"] / 2
+        p.mouse.move(box["x"] + box["width"] * (mid - half) / total, y)
+        p.mouse.down()
+        p.mouse.move(box["x"] + box["width"] * (mid + half) / total, y, steps=8)
+        p.mouse.up()
+        root.locator(".review-cut").click()
+        try:
+            expect(
+                root.locator(".review-list li .review-text", has_text="手动剪切").first
+            ).to_be_visible()
+        except AssertionError as e:
+            status = (root.locator(".review-status").text_content() or "").strip()
+            raise StepError(f"no manual cut in the list; the status says {status!r}") from e
+        self.shot("review", ".review")
+
+    def play(self) -> None:
+        p = self.page
+        root = p.locator(".review").first
+        status = root.locator(".preview-status")
+        for mode in ("source", "cleaned"):
+            root.locator(f'.preview-mode[data-mode="{mode}"]').click()
+            expect(root.locator(f'.preview-mode[data-mode="{mode}"]')).to_have_attribute(
+                "aria-pressed", "true"
+            )
+            start = p.evaluate(POS_JS)
+            root.locator(".preview-play").click()
+            try:
+                p.wait_for_function(f"from => ({POS_JS})() >= from + 0.3", arg=start)
+            except Exception as e:
+                msg = (status.text_content() or "").strip()
+                raise StepError(
+                    f"the play time did not advance in {mode} mode (preview status {msg!r})"
+                ) from e
+            if status.get_attribute("data-state") == "error":
+                raise StepError(
+                    f"the preview shows an error in {mode} mode: {status.text_content()}"
+                )
+            # Stop, so the next mode starts from a known state.
+            if (root.locator(".preview-play").text_content() or "").strip() == "停止":
+                root.locator(".preview-play").click()
+
+    def render(self) -> None:
+        p = self.page
+        root = p.locator(".render").first
+        root.locator(".render-btn").click()
+        out = root.locator(".render-out")
+        p.wait_for_function(
+            """() => { const o = document.querySelector(".render-out");
+              return !!o.querySelector("audio") || !!o.querySelector(".error"); }""",
+            timeout=RENDER_MS,
+        )
+        if out.locator(".error").count():
+            raise StepError(
+                f"the render failed: {out.locator('.error').first.text_content().strip()}"
+            )
+        expect(out.locator("audio").first).to_be_attached()
+        for fmt in ("wav", "mp3"):
+            href = out.locator(f'a[href*="format={fmt}"]').get_attribute("href")
+            status = self.context.request.get(self.base + href).status
+            if status != 200:
+                raise StepError(f"the {fmt} link answered {status}")
+        self.shot("render", ".render")
+
+    def shot(self, name: str, selector: str | None = None) -> None:
+        """Write the screenshots of one state at both widths."""
+        p = self.page
+        try:
+            for width in (WIDE, NARROW):
+                p.set_viewport_size({"width": width, "height": 900})
+                path = self.out / f"{name}-{width}.png"
+                if selector:
+                    p.locator(selector).first.screenshot(path=path)
+                else:
+                    p.screenshot(path=path, full_page=True)
+                self.shots.append(path)
+                print(f"screenshot {path}", flush=True)
+        finally:
+            p.set_viewport_size({"width": WIDE, "height": 900})
+
+    def run(self) -> None:
+        for name, fn in (
+            ("make a project", self.make_project),
+            ("save the script and reload", self.save_script),
+            ("record", self.record),
+            ("find pauses", self.find_pauses),
+            ("review: accept, reject, manual cut", self.review),
+            ("play source and cleaned", self.play),
+            ("render", self.render),
+        ):
+            self.step(name, fn)
+        # A problem can arrive after the last step ended. One round trip to the page
+        # lets its pending events reach this process.
+        self.step("no page problem at the end", lambda: self.page.evaluate("1"))
+
+    def write_summary(self) -> None:
+        lines = ["| Step | Result | Reason | Time |", "|---|---|---|---|", *self.rows]
+        lines += ["", *self.notes, "", "Screenshots:", *(f"- {s.name}" for s in self.shots)]
+        path = self.out / "summary.md"
+        path.write_text("\n".join(lines) + "\n")
+        print(f"summary {path}", flush=True)
+
+
+def _term(_signum, _frame) -> None:
+    raise KeyboardInterrupt
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument(
+        "--out",
+        type=Path,
+        help="folder for screenshots and summary.md (default: e2e-out in the demo folder)",
+    )
+    ap.add_argument("--headed", action="store_true", help="show the browser window")
+    args = ap.parse_args(argv)
+    out = (args.out or module_dir() / "e2e-out").resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    # An old screenshot must never sit next to the summary of a new run.
+    # Delete only the names that this tool writes: --out can hold other files.
+    old_files = [out / "summary.md"]
+    for name in ("project", "review", "render"):
+        old_files += [out / f"{name}-{width}.png" for width in (WIDE, NARROW)]
+    for old in old_files:
+        old.unlink(missing_ok=True)
+    # Ctrl-C, TERM and HUP (a closed terminal) all unwind through the finally blocks below.
+    signal.signal(signal.SIGTERM, _term)
+    signal.signal(signal.SIGHUP, _term)
+    check: Check | None = None
+    try:
+        with work_dir() as work, running_studio(work) as studio, sync_playwright() as pw:
+            wav, webm = make_audio(work)
+            check = Check(pw, studio.url, out, wav, webm, args.headed)
+            try:
+                check.run()
+            except StepError as e:
+                print(f"FAIL {e}", file=sys.stderr, flush=True)
+                print("server log:\n" + studio.log(), file=sys.stderr, flush=True)
+                return 1
+            finally:
+                check.write_summary()
+                check.close()
+    except KeyboardInterrupt:
+        print("FAIL stopped", file=sys.stderr)
+        return 130
+    except Exception as e:  # setup problems: build, start, browser launch
+        print(f"FAIL setup: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

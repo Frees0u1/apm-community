@@ -77,6 +77,18 @@ checks:
     command: "go -C demos/voiceover-studio test ./..."
     paths: ["demos/voiceover-studio/**"]
 
+# What a change under some paths must show in its PR body (a `Verification: <name>` section). The command builds
+# and starts voiceover-studio, drives Chromium (Python Playwright) through the main flow, and writes the step
+# summary and the screenshots into demos/voiceover-studio/e2e-out/. Host the screenshots with `apm-flow pr-assets push`.
+verification:
+  - name: voiceover-e2e
+    paths:
+      - "demos/voiceover-studio/web/**"
+      - "demos/voiceover-studio/internal/api/**"
+      - "demos/voiceover-studio/e2e/**"
+    artifact: The step summary (e2e-out/summary.md) and the screenshots (e2e-out/*.png) of the run, hosted with apm-flow pr-assets push
+    command: uv run voiceover-e2e
+
 # Design skills recommended for Design work: one primary that leads, and up to two secondary ones for a second
 # opinion or one aspect (motion, a platform). Recommendations, not requirements: the design agent uses those that are
 # installed for every participating provider; apm-flow doctor fails if a configured design skill is missing. The kit

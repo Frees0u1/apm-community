@@ -1,0 +1,17 @@
+[project]
+name = "voiceover-e2e"
+version = "0.1.0"
+description = "Browser end-to-end check of the main flow of Voiceover Studio"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = ["playwright>=1.61,<1.62"]
+
+[project.scripts]
+voiceover-e2e = "voiceover_e2e.main:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/voiceover_e2e"]
