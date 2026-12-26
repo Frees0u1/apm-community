@@ -8,8 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // Defaults of the whisper_cpp provider.
@@ -66,11 +70,13 @@ func ffmpegArgs(in, out string) []string {
 }
 
 // whisperArgs returns the arguments of the whisper.cpp command. One segment is
-// one word (-ml 1 with -sow), and the result goes to <outPrefix>.json.
+// one token (-ml 1, with no -sow: -sow splits only on spaces, so Chinese speech
+// would come back as one segment). parseWhisperJSON joins the tokens into units.
+// The result goes to <outPrefix>.json.
 func (w *whisperCPP) whisperArgs(wav, outPrefix string) []string {
 	args := []string{
 		"-m", w.model, "-f", wav, "-l", w.language,
-		"-oj", "-of", outPrefix, "-ml", "1", "-sow", "-np",
+		"-oj", "-of", outPrefix, "-ml", "1", "-np",
 	}
 	if w.prompt != "" {
 		args = append(args, "--prompt", w.prompt)
@@ -127,20 +133,46 @@ func run(ctx context.Context, limit time.Duration, name string, args []string) e
 }
 
 // whisperOutput is the part of the whisper.cpp JSON file that the parser reads.
+// Text stays raw: whisper.cpp can split one UTF-8 character over two segments,
+// and encoding/json would replace the invalid bytes with U+FFFD while decoding.
 type whisperOutput struct {
-	Transcription []struct {
-		Offsets struct {
-			From int64 `json:"from"` // milliseconds
-			To   int64 `json:"to"`
-		} `json:"offsets"`
-		Text string `json:"text"`
-	} `json:"transcription"`
+	Transcription []whisperSegment `json:"transcription"`
 }
 
-// parseWhisperJSON turns the JSON file of whisper.cpp (option -oj, one word per
-// segment) into words. It skips empty segments and markers such as "[_BEG_]",
-// "[BLANK_AUDIO]" and "(music)". It returns an error for malformed JSON, for a
-// file with no "transcription" key and for a segment that ends before it starts.
+type whisperSegment struct {
+	Offsets struct {
+		From int64 `json:"from"` // milliseconds
+		To   int64 `json:"to"`
+	} `json:"offsets"`
+	Text json.RawMessage `json:"text"`
+}
+
+// token is one whisper.cpp token: one segment, or the segments that together
+// hold one UTF-8 character. text is raw bytes with the leading space, if any.
+type token struct {
+	text       []byte
+	start, end int64
+}
+
+// maxMarkerTokens is the longest run of tokens that can form one marker.
+const maxMarkerTokens = 10
+
+// parseWhisperJSON turns the JSON file of whisper.cpp (option -oj -ml 1) into
+// timed units. It skips empty segments and markers such as "[_BEG_]",
+// "[BLANK_AUDIO]" and "(music)", also when whisper splits a marker over tokens.
+// It returns an error for malformed JSON, for a file with no "transcription"
+// key and for a segment that ends before it starts.
+//
+// The segments are tokens, not words. The parser works in two steps:
+//  1. Segments join into one token until their bytes are valid UTF-8 (a split
+//     character). The parser decides how a token joins only after it is whole.
+//  2. Tokens join into units. A token with a leading space starts a new unit.
+//     A CJK token starts a new unit. A letter or digit after a CJK character
+//     starts a new unit. Any other token with no leading space (a word piece or
+//     punctuation) continues the current unit.
+//
+// A unit spans from the start of its first segment to the end of its last one.
+// Bytes that never form valid UTF-8 are dropped.
 func parseWhisperJSON(b []byte) ([]Word, error) {
 	var out whisperOutput
 	var raw map[string]json.RawMessage
@@ -153,22 +185,204 @@ func parseWhisperJSON(b []byte) ([]Word, error) {
 	if err := json.Unmarshal(b, &out); err != nil {
 		return nil, fmt.Errorf("whisper json: %w", err)
 	}
-	words := make([]Word, 0, len(out.Transcription))
-	for i, seg := range out.Transcription {
-		text := strings.TrimSpace(seg.Text)
-		if text == "" || isMarker(text) {
-			continue
+	tokens, err := joinSplitBytes(out.Transcription)
+	if err != nil {
+		return nil, err
+	}
+	return joinTokens(tokens), nil
+}
+
+// joinSplitBytes is step 1: it decodes each text value and joins the segments
+// whose bytes form one UTF-8 character. A segment that starts with a
+// continuation byte joins the token before it when that token is incomplete.
+func joinSplitBytes(segs []whisperSegment) ([]token, error) {
+	var tokens []token
+	var cur token
+	have := false
+	for i, seg := range segs {
+		text, err := unquoteJSONString(seg.Text)
+		if err != nil {
+			return nil, fmt.Errorf("whisper json: segment %d: %w", i, err)
 		}
-		if seg.Offsets.From < 0 || seg.Offsets.To < seg.Offsets.From {
+		if len(bytes.TrimSpace(text)) > 0 && (seg.Offsets.From < 0 || seg.Offsets.To < seg.Offsets.From) {
 			return nil, fmt.Errorf("whisper json: segment %d has a bad time span", i)
 		}
-		words = append(words, Word{
-			Text:  text,
-			Start: float64(seg.Offsets.From) / 1000,
-			End:   float64(seg.Offsets.To) / 1000,
-		})
+		if have && !utf8.Valid(cur.text) && len(text) > 0 && isContinuationByte(text[0]) {
+			cur.text = append(cur.text, text...)
+			cur.end = seg.Offsets.To
+			continue
+		}
+		if have {
+			tokens = append(tokens, cur)
+		}
+		cur = token{text: text, start: seg.Offsets.From, end: seg.Offsets.To}
+		have = true
 	}
-	return words, nil
+	if have {
+		tokens = append(tokens, cur)
+	}
+	return tokens, nil
+}
+
+// tokenText returns the text of t with no space at the ends. It drops bytes that
+// are not valid UTF-8 (an incomplete character), so no unit holds U+FFFD.
+func tokenText(t token) string {
+	return strings.TrimSpace(strings.ToValidUTF8(string(t.text), ""))
+}
+
+// joinTokens is step 2: it joins tokens into timed units.
+func joinTokens(tokens []token) []Word {
+	words := make([]Word, 0, len(tokens))
+	var cur []byte
+	var start, end int64
+	flush := func() {
+		if len(cur) > 0 {
+			words = append(words, Word{
+				Text:  string(cur),
+				Start: float64(start) / 1000,
+				End:   float64(end) / 1000,
+			})
+		}
+		cur = nil
+	}
+	for i := 0; i < len(tokens); i++ {
+		t := tokens[i]
+		text := tokenText(t)
+		if text == "" {
+			flush() // a space-only token is a word boundary
+			continue
+		}
+		if n := markerTokens(tokens, i); n > 0 {
+			flush()
+			i += n - 1
+			continue
+		}
+		r, _ := utf8.DecodeRuneInString(text)
+		newUnit := len(cur) == 0 || isSpaceByte(t.text[0]) || isCJK(r) ||
+			(endsWithCJK(cur) && (unicode.IsLetter(r) || unicode.IsDigit(r)))
+		if newUnit {
+			flush()
+			cur = []byte(text)
+			start = t.start
+		} else {
+			cur = append(cur, text...)
+		}
+		end = t.end
+	}
+	flush()
+	return words
+}
+
+// markerTokens returns the number of tokens from tokens[i] that form one marker
+// such as "[BLANK_AUDIO]" or "(music)", or 0 when they form none. Without -sow,
+// whisper can write a marker as several tokens.
+func markerTokens(tokens []token, i int) int {
+	first := tokenText(tokens[i])
+	if first[0] != '[' && first[0] != '(' {
+		return 0
+	}
+	joined := ""
+	for j := i; j < len(tokens) && j < i+maxMarkerTokens; j++ {
+		if s := tokenText(tokens[j]); s != "" {
+			if j > i && isSpaceByte(tokens[j].text[0]) {
+				joined += " "
+			}
+			joined += s
+			if isMarker(joined) {
+				return j - i + 1
+			}
+		}
+	}
+	return 0
+}
+
+func isSpaceByte(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
+
+// isContinuationByte reports whether c is a UTF-8 continuation byte.
+func isContinuationByte(c byte) bool { return c&0xC0 == 0x80 }
+
+// isCJK reports whether r is a Chinese, Japanese or Korean character.
+func isCJK(r rune) bool {
+	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
+}
+
+// endsWithCJK reports whether b ends with a CJK character.
+func endsWithCJK(b []byte) bool {
+	r, _ := utf8.DecodeLastRune(b)
+	return isCJK(r)
+}
+
+// unquoteJSONString decodes a JSON string literal to bytes. Unlike
+// encoding/json, it copies bytes that are not valid UTF-8 unchanged. A lone
+// surrogate escape is dropped. A null value gives no bytes.
+func unquoteJSONString(raw json.RawMessage) ([]byte, error) {
+	if string(raw) == "null" || len(raw) == 0 {
+		return nil, nil
+	}
+	if len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' {
+		return nil, fmt.Errorf("text is not a string")
+	}
+	in := raw[1 : len(raw)-1]
+	out := make([]byte, 0, len(in))
+	for i := 0; i < len(in); i++ {
+		c := in[i]
+		if c != '\\' {
+			out = append(out, c)
+			continue
+		}
+		i++
+		if i >= len(in) {
+			return nil, fmt.Errorf("bad escape at the end of the text")
+		}
+		switch in[i] {
+		case '"', '\\', '/':
+			out = append(out, in[i])
+		case 'b':
+			out = append(out, '\b')
+		case 'f':
+			out = append(out, '\f')
+		case 'n':
+			out = append(out, '\n')
+		case 'r':
+			out = append(out, '\r')
+		case 't':
+			out = append(out, '\t')
+		case 'u':
+			r, n, err := readUnicodeEscape(in[i+1:])
+			if err != nil {
+				return nil, err
+			}
+			i += n
+			if utf16.IsSurrogate(r) {
+				// A high surrogate needs a following \uXXXX low surrogate.
+				if len(in) >= i+7 && in[i+1] == '\\' && in[i+2] == 'u' {
+					if r2, _, err := readUnicodeEscape(in[i+3:]); err == nil {
+						if d := utf16.DecodeRune(r, r2); d != unicode.ReplacementChar {
+							out = utf8.AppendRune(out, d)
+							i += 6
+						}
+					}
+				}
+				continue // a lone surrogate is dropped
+			}
+			out = utf8.AppendRune(out, r)
+		default:
+			return nil, fmt.Errorf("bad escape \\%c", in[i])
+		}
+	}
+	return out, nil
+}
+
+// readUnicodeEscape reads the four hex digits of \uXXXX from the start of b.
+func readUnicodeEscape(b []byte) (rune, int, error) {
+	if len(b) < 4 {
+		return 0, 0, fmt.Errorf("short \\u escape")
+	}
+	n, err := strconv.ParseUint(string(b[:4]), 16, 32)
+	if err != nil {
+		return 0, 0, fmt.Errorf("bad \\u escape")
+	}
+	return rune(n), 4, nil
 }
 
 // isMarker reports whether text is a whisper.cpp marker, such as "[_BEG_]" or
