@@ -87,9 +87,9 @@ const (
 
 // Fixed texts of ASRSkipped.
 const (
-	asrOffText           = "speech recognition is off (asr.provider is none)"
-	asrNotConfiguredText = "speech recognition is not configured"
-	asrNoProjectText     = "speech recognition did not run: the project could not be read"
+	asrOffText           = "语音识别已关闭(asr.provider 为 none),结果只包含停顿"
+	asrNotConfiguredText = "语音识别未配置,结果只包含停顿"
+	asrNoProjectText     = "无法读取项目,未运行语音识别,结果只包含停顿"
 )
 
 type jobState struct {
