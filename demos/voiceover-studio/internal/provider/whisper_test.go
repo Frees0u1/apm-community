@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -30,6 +31,151 @@ func TestParseWhisperJSON(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v\nwant %v", got, want)
+	}
+}
+
+// AC-2: a Chinese file, with characters split over two or three segments, gives
+// one unit for each character or whisper word and no U+FFFD.
+func TestParseWhisperJSONChinese(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "whisper_zh.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := parseWhisperJSON(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Word{
+		{"嗯，", 0.3, 0.8},
+		{"欢", 0.8, 1.0}, // split over two segments
+		{"迎", 1.0, 1.2},
+		{"来到", 1.2, 1.6}, // one whisper word
+		{"演", 1.6, 1.9},  // split over two segments
+		{"示。", 1.9, 2.2}, // split over three segments, then punctuation
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v\nwant %v", got, want)
+	}
+	for _, w := range got {
+		if strings.ContainsRune(w.Text, '\uFFFD') {
+			t.Errorf("unit %q has U+FFFD", w.Text)
+		}
+	}
+}
+
+// AC-3: English tokens that split a word still give one unit for each word.
+func TestParseWhisperJSONEnglishSplit(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "whisper_en_split.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := parseWhisperJSON(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Word{
+		{"Hello", 0.2, 0.6},
+		{"world.", 0.6, 1.1},
+		{"Um,", 1.1, 1.5},
+		{"demo", 1.5, 1.9},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v\nwant %v", got, want)
+	}
+}
+
+// AC-4: JSON escapes in text, and an incomplete UTF-8 tail.
+func TestParseWhisperJSONTextBytes(t *testing.T) {
+	tests := []struct {
+		name string
+		text string // the JSON string body, as whisper.cpp writes it
+		want []string
+	}{
+		{"escaped quote", `" say \"hi\""`, []string{`say "hi"`}},
+		{"backslash", `" a\\b"`, []string{`a\b`}},
+		{"slash and tab", `" a\/b\t"`, []string{"a/b"}},
+		{"u escape", `" caf\u00e9"`, []string{"café"}},
+		{"surrogate pair", `" \ud83d\ude00"`, []string{"😀"}},
+		{"lone surrogate", `" a\ud83d"`, []string{"a"}},
+		{"incomplete tail", "\"\xe6\xac\"", nil},
+		{"tail after word", "\" ok\xe6\xac\"", []string{"ok"}},
+		{"stray byte then word", "\"\xe6\"", nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			in := `{"transcription":[{"offsets":{"from":0,"to":100},"text":` + tc.text + `}]}`
+			got, err := parseWhisperJSON([]byte(in))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var texts []string
+			for _, w := range got {
+				texts = append(texts, w.Text)
+			}
+			if !reflect.DeepEqual(texts, tc.want) {
+				t.Errorf("got %q, want %q", texts, tc.want)
+			}
+		})
+	}
+	// A dropped partial character must not swallow the next word.
+	in := "{\"transcription\":[{\"offsets\":{\"from\":0,\"to\":100},\"text\":\"\xe6\"},{\"offsets\":{\"from\":100,\"to\":200},\"text\":\" ok\"}]}"
+	got, err := parseWhisperJSON([]byte(in))
+	if err != nil || len(got) != 1 || got[0].Text != "ok" || got[0].Start != 0.1 {
+		t.Errorf("got %v, %v", got, err)
+	}
+	if _, err := parseWhisperJSON([]byte(`{"transcription":[{"offsets":{"from":0,"to":1},"text":"a\q"}]}`)); err == nil {
+		t.Error("want error for a bad escape")
+	}
+}
+
+// segJSON builds a whisper.cpp JSON file. Each segment is 100 ms long and starts
+// where the one before it ended. The texts may hold raw (invalid) UTF-8 bytes.
+func segJSON(texts ...string) []byte {
+	var sb strings.Builder
+	sb.WriteString(`{"transcription":[`)
+	for i, text := range texts {
+		if i > 0 {
+			sb.WriteString(",")
+		}
+		fmt.Fprintf(&sb, `{"offsets":{"from":%d,"to":%d},"text":"%s"}`, i*100, (i+1)*100, text)
+	}
+	sb.WriteString(`]}`)
+	return []byte(sb.String())
+}
+
+// Reviewer findings: markers split over tokens, Latin words and digits inside
+// Chinese text, and split punctuation.
+func TestParseWhisperJSONJoining(t *testing.T) {
+	tests := []struct {
+		name  string
+		texts []string
+		want  []Word
+	}{
+		{"split marker", []string{" [", "BL", "ANK", "_", "AUD", "IO", "]", " ok"}, []Word{{"ok", 0.7, 0.8}}},
+		{"split paren marker", []string{" (", "music", ")", " ok"}, []Word{{"ok", 0.3, 0.4}}},
+		{"marker with a space", []string{" (", "soft", " music", ")", " ok"}, []Word{{"ok", 0.4, 0.5}}},
+		{"split CJK marker", []string{" [", "音", "乐", "]", "你"}, []Word{{"你", 0.4, 0.5}}},
+		{"unclosed bracket is text", []string{" (", "see", " you"}, []Word{{"(see", 0, 0.2}, {"you", 0.2, 0.3}}},
+		{"Latin word in Chinese", []string{"用", "Python", "写"}, []Word{{"用", 0, 0.1}, {"Python", 0.1, 0.2}, {"写", 0.2, 0.3}}},
+		{"digits in Chinese", []string{"在", "2024", "年"}, []Word{{"在", 0, 0.1}, {"2024", 0.1, 0.2}, {"年", 0.2, 0.3}}},
+		{"digit pieces stay joined", []string{" 20", "24"}, []Word{{"2024", 0, 0.2}}},
+		// ’ is E2 80 99. The result must not depend on where whisper splits it.
+		{"split apostrophe", []string{" don", "\xe2\x80", "\x99", "t"}, []Word{{"don’t", 0, 0.4}}},
+		{"whole apostrophe", []string{" don", "’", "t"}, []Word{{"don’t", 0, 0.3}}},
+		// 、 is E3 80 81.
+		{"split CJK comma", []string{"好", "\xe3", "\x80\x81", "吧"}, []Word{{"好、", 0, 0.3}, {"吧", 0.3, 0.4}}},
+		{"whole CJK comma", []string{"好", "、", "吧"}, []Word{{"好、", 0, 0.2}, {"吧", 0.2, 0.3}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := parseWhisperJSON(segJSON(tc.texts...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("got %v\nwant %v", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -91,6 +237,11 @@ func TestWhisperArgs(t *testing.T) {
 	}
 	if args[len(args)-2] != "--prompt" || args[len(args)-1] != "Grab; rm -rf" {
 		t.Errorf("the prompt is not one argument: %v", args)
+	}
+	// AC-1: one token for each segment (-ml 1) and no -sow.
+	joined := " " + strings.Join(args, " ") + " "
+	if !strings.Contains(joined, " -ml 1 ") || strings.Contains(joined, " -sow ") {
+		t.Errorf("args = %v", args)
 	}
 	w.prompt = ""
 	for _, a := range w.whisperArgs("in.wav", "o") {
