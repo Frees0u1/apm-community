@@ -241,28 +241,36 @@
     st.regions.enableDragSelection({ color: "rgba(37, 99, 235, 0.25)" }, DRAG_PX);
     st.regions.on("region-created", function (region) {
       if (st.drawing || region.id.indexOf(SEG_PREFIX) === 0) return;
+      // A new selection means a drag, whatever the pointer did after it.
+      if (press) press.dragged = true;
       st.regions.getRegions().forEach(function (r) {
         if (r !== region && r.id.indexOf(SEG_PREFIX) !== 0) r.remove();
       });
     });
   }
 
-  // A press and release with less movement than DRAG_PX is a click: it seeks.
-  // More movement is a drag: the regions plugin makes the selection, and no seek
-  // happens. DRAG_PX is also the drag threshold of the regions plugin.
+  // A press that never moves more than DRAG_PX is a click: it seeks. Any move beyond
+  // DRAG_PX is a drag, even when the pointer comes back: the regions plugin makes the
+  // selection, and no seek happens. The test is the one of the plugin: it starts a
+  // drag at the first move with |dx| > DRAG_PX or |dy| > DRAG_PX from the press.
   var DRAG_PX = 3;
   var press = null;
 
   document.addEventListener("pointerdown", function (ev) {
     var wave = ev.target.closest && ev.target.closest(".review-wave");
-    press = wave ? { wave: wave, x: ev.clientX, y: ev.clientY } : null;
+    press = wave ? { wave: wave, x: ev.clientX, y: ev.clientY, dragged: false } : null;
+  }, true);
+
+  document.addEventListener("pointermove", function (ev) {
+    if (press && (Math.abs(ev.clientX - press.x) > DRAG_PX || Math.abs(ev.clientY - press.y) > DRAG_PX)) {
+      press.dragged = true;
+    }
   }, true);
 
   document.addEventListener("pointerup", function (ev) {
     var p = press;
     press = null;
-    if (!p || ev.button !== 0) return;
-    if (Math.hypot(ev.clientX - p.x, ev.clientY - p.y) >= DRAG_PX) return;
+    if (!p || ev.button !== 0 || p.dragged) return;
     var root = p.wave.closest(".review");
     var st = root && panels.get(root);
     if (!st || !st.edl) return;

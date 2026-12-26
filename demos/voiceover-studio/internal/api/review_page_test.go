@@ -83,6 +83,21 @@ func TestReviewWaveHasNoAudioRequest(t *testing.T) {
 	}
 }
 
+// Wavesurfer scales the peaks it gets in place when one is above 1. The waveform must
+// get a reduced copy, never the channel arrays that playback reads.
+func TestPreviewGivesWaveformACopy(t *testing.T) {
+	e := newEnv(t)
+	js := e.do(httptest.NewRequest("GET", "/static/preview.js", nil)).Body.String()
+	if n := strings.Count(js, "getChannelData("); n != 1 {
+		t.Fatalf("preview.js calls getChannelData( %d times, want 1 (in reducePeaks)", n)
+	}
+	i := strings.Index(js, "function reducePeaks(")
+	j := strings.Index(js, "getChannelData(")
+	if i < 0 || j < i || !strings.Contains(js, "reducePeaks(buf)") {
+		t.Error("getChannelData( is not used inside reducePeaks, or reducePeaks is not called")
+	}
+}
+
 // The preview must make no request while it plays. The one read of the preview
 // route is in loadSource, and no other call to fetch or XMLHttpRequest may appear.
 func TestPreviewMakesOneRequest(t *testing.T) {

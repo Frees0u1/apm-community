@@ -21,6 +21,7 @@
 
   var DEFAULT_CROSSFADE_MS = 20;
   var AROUND_SECONDS = 2;
+  var PEAK_BUCKETS = 8000; // points for each channel of the waveform
 
   var panels = new WeakMap();
   var ctx = null; // one AudioContext for the page. A click handler creates it.
@@ -305,6 +306,29 @@
     tick(st);
   }
 
+  // reducePeaks makes the samples for the waveform: the largest sample of each bucket,
+  // for each channel, clamped to -1..1. It is a copy. Wavesurfer scales the peaks it
+  // gets when one is above 1, and it must never do that to the samples that play.
+  function reducePeaks(buf) {
+    var out = [];
+    for (var c = 0; c < buf.numberOfChannels; c++) {
+      var data = buf.getChannelData(c);
+      var n = Math.min(PEAK_BUCKETS, data.length);
+      var peaks = new Float32Array(n);
+      var size = data.length / n;
+      for (var i = 0; i < n; i++) {
+        var end = Math.min(data.length, Math.ceil((i + 1) * size));
+        var best = 0;
+        for (var j = Math.floor(i * size); j < end; j++) {
+          if (Math.abs(data[j]) > Math.abs(best)) best = data[j];
+        }
+        peaks[i] = Math.max(-1, Math.min(1, best));
+      }
+      out.push(peaks);
+    }
+    return out;
+  }
+
   function ensureContext() {
     if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
     return ctx;
@@ -327,8 +351,7 @@
     }).then(function (buf) {
       st.buffer = buf;
       status(st, "", false);
-      var peaks = [];
-      for (var c = 0; c < buf.numberOfChannels; c++) peaks.push(buf.getChannelData(c));
+      var peaks = reducePeaks(buf);
       st.root.dispatchEvent(new CustomEvent("preview:decoded", {
         bubbles: true, detail: { peaks: peaks, duration: buf.duration }
       }));
@@ -377,6 +400,7 @@
   // setMode keeps the play position. It maps the position, and the end of a window.
   function setMode(st, mode) {
     if (mode === st.mode) return;
+    st.scrub = null; // a scrub value is in the time of the old mode
     var pos = position(st);
     var end = st.end;
     var was = st.playing;
@@ -485,12 +509,14 @@
 
   // The seek bar: "input" shows the value while the user drags it or presses a key.
   // "change" moves the position, so a drag does not restart the audio at each step.
+  var scrubbing = null; // the panel whose seek bar the user holds now
   document.addEventListener("input", function (ev) {
     var bar = ev.target.closest && ev.target.closest(".preview-seek");
     var root = bar && bar.closest(".review");
     if (!root) return;
     var st = state(root);
     st.scrub = Number(bar.value);
+    scrubbing = st;
     draw(st);
   });
   document.addEventListener("change", function (ev) {
@@ -499,8 +525,26 @@
     if (!root) return;
     var st = state(root);
     st.scrub = null;
+    scrubbing = null;
     moveTo(st, Number(bar.value));
   });
+  // A browser sends no "change" when the user drags the bar and lets go at the value
+  // where it started. Without a reset, the display would stay on the scrub value. When
+  // the pointer ends, or the bar loses focus, a scrub that is still open is dropped.
+  // The reset waits one task, so a "change" for the same release runs first.
+  function endScrub() {
+    var st = scrubbing;
+    if (!st) return;
+    setTimeout(function () {
+      if (scrubbing !== st) return;
+      scrubbing = null;
+      st.scrub = null;
+      draw(st);
+    }, 0);
+  }
+  document.addEventListener("pointerup", endScrub, true);
+  document.addEventListener("pointercancel", endScrub, true);
+  document.addEventListener("focusout", endScrub, true);
 
   // review.js asks for the load when it opens a panel.
   document.addEventListener("review:open", function (ev) {

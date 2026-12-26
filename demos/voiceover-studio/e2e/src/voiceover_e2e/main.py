@@ -527,6 +527,26 @@ class Check:
                     f"the playhead is at {head:.1f} % in {mode} mode, "
                     f"not at {100 * t / source:.1f} % (source time {t:.2f} s)"
                 )
+            # A drag that comes back to its start is a drag, not a click: no seek.
+            x2 = box["x"] + box["width"] * 0.1
+            y = box["y"] + box["height"] / 2
+            p.mouse.move(x2, y)
+            p.mouse.down()
+            p.mouse.move(x2 + 40, y, steps=5)
+            p.mouse.move(x2, y, steps=5)
+            p.mouse.up()
+            self.wait_pos(wanted[mode], f"a drag back to its start in {mode} mode (no seek)")
+            # A scrub of the seek bar that ends with no change event shows the real
+            # position again. Send input only, then end the pointer.
+            bar.evaluate(
+                """(el) => { el.value = "0";
+                  el.dispatchEvent(new Event("input", { bubbles: true })); }"""
+            )
+            self.wait_pos(0.0, f"the scrub of the seek bar in {mode} mode")
+            p.evaluate(
+                "() => document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))"
+            )
+            self.wait_pos(wanted[mode], f"the display after a scrub with no change in {mode} mode")
         # One request for the audio, for the waveform and the preview together. Neither
         # the waveform nor the play step above may have made a second one.
         if len(self.audio_requests) != 1:
