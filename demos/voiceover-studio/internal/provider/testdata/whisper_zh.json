@@ -1,0 +1,22 @@
+{
+  "systeminfo": "AVX = 1",
+  "model": {"type": "base", "multilingual": true},
+  "params": {"model": "model.bin", "language": "zh", "translate": false},
+  "result": {"language": "zh"},
+  "transcription": [
+    {"offsets": {"from": 0, "to": 300}, "text": " [_BEG_]"},
+    {"offsets": {"from": 300, "to": 700}, "text": "ÂóØ"},
+    {"offsets": {"from": 700, "to": 800}, "text": "Ôºå"},
+    {"offsets": {"from": 800, "to": 900}, "text": "Ê¨"},
+    {"offsets": {"from": 900, "to": 1000}, "text": "¢"},
+    {"offsets": {"from": 1000, "to": 1200}, "text": "Ëøé"},
+    {"offsets": {"from": 1200, "to": 1600}, "text": "Êù•Âà∞"},
+    {"offsets": {"from": 1600, "to": 1700}, "text": "Êº"},
+    {"offsets": {"from": 1700, "to": 1900}, "text": "î"},
+    {"offsets": {"from": 1900, "to": 1950}, "text": "Á"},
+    {"offsets": {"from": 1950, "to": 2000}, "text": "§"},
+    {"offsets": {"from": 2000, "to": 2100}, "text": "∫"},
+    {"offsets": {"from": 2100, "to": 2200}, "text": "„ÄÇ"},
+    {"offsets": {"from": 2200, "to": 2500}, "text": " [BLANK_AUDIO]"}
+  ]
+}

@@ -181,7 +181,7 @@ If `asr.provider` is `whisper_cpp` and `asr.model` is empty, the server stops at
 Then select **Find pauses**. The job runs in two stages. The first half of the progress bar is the pause stage. The second half is the speech stage. The speech stage works like this:
 
 1. `ffmpeg` converts `master.wav` to a temporary 16 kHz mono WAV file.
-2. `whisper-cli` runs with `-oj -ml 1 -sow`: JSON output, one word for each segment. The server reads the word times from that JSON.
+2. `whisper-cli` runs with `-oj -ml 1`: JSON output, one token for each segment. The option `-sow` is not used, because it splits only on spaces and Chinese speech would come back as one segment. The server joins the tokens into timed units and reads the times from the JSON. A token with a leading space starts a new unit. A Chinese, Japanese or Korean token also starts a new unit. Any other token continues the current unit, so `demo` and `.` give `demo.`. Whisper can split one UTF-8 character over two segments. The server joins these segments, and a unit spans from its first segment to its last. The server drops bytes that never form a valid character.
 3. The `align` package compares the words with the script. `Merge` adds the `filler`, `false-start` and `retake` segments to the pause segments. The script lines that the speaker did not read go to `missing_lines` in `edl.json`.
 
 The temporary files are in a temporary folder. The server removes the folder when the stage ends. Both programs run without a shell and without stdin.
@@ -190,7 +190,7 @@ The job does not run the speech stage when `asr.provider` is `none` or when the 
 
 The summary also gives `by_reason` (the number of segments for each reason) and `missing_lines`. The page shows both, and `asr_error`.
 
-The command line flags follow whisper.cpp 1.7 (`whisper-cli`). A newer version can change the flags or the JSON. The unit tests read stored output in this format (`internal/provider/testdata/whisper_en.json`). CI downloads no model. To test the real tool on your machine:
+The command line flags follow whisper.cpp 1.7 (`whisper-cli`). A newer version can change the flags or the JSON. The unit tests read stored output in this format (`internal/provider/testdata/whisper_en.json`, `whisper_en_split.json` and `whisper_zh.json`). The Chinese file reproduces the byte layout of a split character: it is not a capture from a real run. CI downloads no model. To test the real tool on your machine:
 
 ```sh
 VOICEOVER_STUDIO_ASR_MODEL=/path/to/ggml-base.bin \

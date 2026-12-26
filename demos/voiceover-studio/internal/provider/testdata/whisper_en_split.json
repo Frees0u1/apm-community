@@ -1,0 +1,19 @@
+{
+  "systeminfo": "AVX = 1",
+  "model": {"type": "base", "multilingual": true},
+  "params": {"model": "model.bin", "language": "en", "translate": false},
+  "result": {"language": "en"},
+  "transcription": [
+    {"offsets": {"from": 0, "to": 200}, "text": " [_BEG_]"},
+    {"offsets": {"from": 200, "to": 400}, "text": " Hel"},
+    {"offsets": {"from": 400, "to": 600}, "text": "lo"},
+    {"offsets": {"from": 600, "to": 800}, "text": " wor"},
+    {"offsets": {"from": 800, "to": 1000}, "text": "ld"},
+    {"offsets": {"from": 1000, "to": 1100}, "text": "."},
+    {"offsets": {"from": 1100, "to": 1300}, "text": " Um"},
+    {"offsets": {"from": 1300, "to": 1500}, "text": ","},
+    {"offsets": {"from": 1500, "to": 1700}, "text": " dem"},
+    {"offsets": {"from": 1700, "to": 1900}, "text": "o"},
+    {"offsets": {"from": 1900, "to": 2000}, "text": " (music)"}
+  ]
+}
