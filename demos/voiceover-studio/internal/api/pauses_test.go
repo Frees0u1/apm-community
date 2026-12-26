@@ -495,6 +495,13 @@ func (e *env) level1(t *testing.T, name string, asr provider.ASR, script string)
 			t.Fatal(err)
 		}
 	}
+	return e.runPauses(t, pid, rid, name, asr)
+}
+
+// runPauses runs the detection of a recording and returns the summary of the
+// finished job and the stored EDL.
+func (e *env) runPauses(t *testing.T, pid, rid, name string, asr provider.ASR) (PauseSummary, edl.EDL) {
+	t.Helper()
 	e.srv.asr, e.srv.asrP = name, asr
 	e.srv.detect = func(_ context.Context, _ string, progress func(float64)) (edl.EDL, error) {
 		progress(1)
@@ -606,27 +613,82 @@ func TestDetectionASRFailureKeepsPauses(t *testing.T) {
 	}
 }
 
-// AC-4: level 0 makes no ASR call.
+// AC-2: with provider none the job makes no ASR call and gives the reason.
 func TestDetectionWithoutASRCall(t *testing.T) {
 	words, script := storedWords(t)
-	tests := []struct {
-		name   string
-		asr    string
-		script string
-	}{
-		{"provider none", provider.NameNone, script},
-		{"empty script", provider.NameFake, ""},
-		{"blank script", provider.NameFake, " \n\t\n"},
+	asr := &countingASR{words: words}
+	sum, saved := newEnv(t).level1(t, provider.NameNone, asr, script)
+	if n := asr.calls.Load(); n != 0 {
+		t.Errorf("asr calls = %d", n)
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			asr := &countingASR{words: words}
-			sum, saved := newEnv(t).level1(t, tc.asr, asr, tc.script)
-			if n := asr.calls.Load(); n != 0 {
-				t.Errorf("asr calls = %d", n)
+	if !reflect.DeepEqual(saved.Segments, fakeEDL().Segments) || sum.ASRError != "" || len(sum.MissingLines) != 0 {
+		t.Errorf("result changed: %+v", sum)
+	}
+	if sum.ASRSkipped != asrOffText {
+		t.Errorf("asr_skipped = %q, want %q", sum.ASRSkipped, asrOffText)
+	}
+}
+
+// AC-2: a provider that is set but has no implementation gives its own reason.
+func TestDetectionASRNotConfigured(t *testing.T) {
+	sum, _ := newEnv(t).level1(t, provider.NameFake, nil, "")
+	if sum.ASRSkipped != asrNotConfiguredText {
+		t.Errorf("asr_skipped = %q, want %q", sum.ASRSkipped, asrNotConfiguredText)
+	}
+}
+
+// zhUnits are per-character Chinese units, as the whisper provider returns them.
+func zhUnits() []provider.Word {
+	w := func(text string, start, end float64) provider.Word {
+		return provider.Word{Text: text, Start: start, End: end}
+	}
+	return []provider.Word{
+		w("嗯", 0.0, 0.3),
+		w("大", 0.4, 0.5), w("家", 0.5, 0.6), w("好", 0.6, 0.7),
+		w("那", 0.9, 1.0), w("个", 1.0, 1.1),
+		w("我", 7.0, 7.1), w("们", 7.1, 7.2),
+		w("就", 8.0, 8.1), w("是", 8.1, 8.2),
+		w("啊", 9.0, 9.2),
+	}
+}
+
+// AC-1, AC-4: with no script the job still runs ASR and finds fillers only.
+func TestDetectionNoScriptFindsFillers(t *testing.T) {
+	for name, script := range map[string]string{"empty script": "", "blank script": " \n\t\n"} {
+		t.Run(name, func(t *testing.T) {
+			asr := &countingASR{words: zhUnits()}
+			e := newEnv(t)
+			pid, rid := e.recording(t)
+			if script != "" {
+				if _, err := e.st.SaveScript(pid, script); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if !reflect.DeepEqual(saved.Segments, fakeEDL().Segments) || sum.ASRError != "" || len(sum.MissingLines) != 0 {
-				t.Errorf("result changed: %+v", sum)
+			sum, _ := e.runPauses(t, pid, rid, provider.NameFake, asr)
+			if asr.calls.Load() != 1 {
+				t.Fatalf("asr calls = %d", asr.calls.Load())
+			}
+			for _, reason := range []string{edl.ReasonFalseStart, edl.ReasonRetake} {
+				if sum.ByReason[reason] != 0 {
+					t.Errorf("%s segments = %d", reason, sum.ByReason[reason])
+				}
+			}
+			if len(sum.MissingLines) != 0 || sum.ASRError != "" || sum.ASRSkipped != "" {
+				t.Errorf("summary = %+v", sum)
+			}
+			type got struct {
+				start, end float64
+				suggestion bool
+			}
+			var fillers []got
+			for _, s := range sum.Items {
+				if s.Reason == edl.ReasonFiller {
+					fillers = append(fillers, got{s.Start, s.End, s.Suggestion})
+				}
+			}
+			want := []got{{0.0, 0.3, false}, {0.9, 1.1, true}, {8.0, 8.2, true}, {9.0, 9.2, true}}
+			if !reflect.DeepEqual(fillers, want) {
+				t.Errorf("fillers = %+v, want %+v", fillers, want)
 			}
 		})
 	}

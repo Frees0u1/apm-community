@@ -54,6 +54,9 @@ type PauseSummary struct {
 	// ASRError is a fixed text. It is set when speech recognition failed and the
 	// result holds the pauses only. Details go to the server log.
 	ASRError string `json:"asr_error,omitempty"`
+	// ASRSkipped is a fixed text. It is set when the speech stage did not run
+	// because it is off or not configured.
+	ASRSkipped string `json:"asr_skipped,omitempty"`
 }
 
 func summarize(e edl.EDL) PauseSummary {
@@ -80,6 +83,12 @@ func summarize(e edl.EDL) PauseSummary {
 const (
 	asrFailedText  = "speech recognition failed, the result holds the pauses only"
 	asrTimeoutText = "speech recognition took too long, the result holds the pauses only"
+)
+
+// Fixed texts of ASRSkipped.
+const (
+	asrOffText           = "speech recognition is off (asr.provider is none)"
+	asrNotConfiguredText = "speech recognition is not configured"
 )
 
 type jobState struct {
@@ -212,17 +221,27 @@ func (s *Server) runDetection(j *job, pid, rid, file string) {
 	defer cancel()
 	fail := func(msg string) { j.update(func(st *jobState) { st.State, st.Err = stateError, msg }) }
 
-	// Level 1 needs the speech recognizer and a script to compare with.
+	// Level 1 needs the speech recognizer. A script is optional: with no
+	// script, the job finds fillers only.
+	withASR := s.asr != provider.NameNone && s.asrP != nil
+	skipped := ""
+	switch {
+	case s.asr == provider.NameNone:
+		skipped = asrOffText
+	case s.asrP == nil:
+		skipped = asrNotConfiguredText
+	}
 	var script string
-	if s.asr != provider.NameNone && s.asrP != nil {
+	if withASR {
 		p, err := s.store.Get(pid)
 		if err != nil {
+			// Without the project, the job cannot tell a script from none.
 			log.Printf("read project %s: %v", pid, err)
+			withASR = false
 		} else if strings.TrimSpace(p.Script) != "" {
 			script = p.Script
 		}
 	}
-	withASR := script != ""
 	// The pause stage fills the first half of the bar when the ASR stage follows.
 	scale := 1.0
 	if withASR {
@@ -266,6 +285,7 @@ func (s *Server) runDetection(j *job, pid, rid, file string) {
 	}
 	sum := summarize(e)
 	sum.ASRError = asrError
+	sum.ASRSkipped = skipped
 	j.update(func(st *jobState) { st.State, st.Progress, st.Result = stateDone, 1, &sum })
 }
 
@@ -276,7 +296,12 @@ func (s *Server) alignSpeech(ctx context.Context, file, script string, base edl.
 	if err != nil {
 		return edl.EDL{}, err
 	}
-	res := align.Align(script, words, align.Options{})
+	var res align.Result
+	if strings.TrimSpace(script) == "" {
+		res.Segments = align.Fillers(words, align.Options{})
+	} else {
+		res = align.Align(script, words, align.Options{})
+	}
 	merged := edl.Merge(base, res.Segments)
 	merged.MissingLines = res.Missing
 	if err := merged.Validate(); err != nil {

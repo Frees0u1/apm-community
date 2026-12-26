@@ -40,6 +40,7 @@
       box.appendChild(missing);
     }
     if (sum.asr_error) box.appendChild(el("p", sum.asr_error, "pauses-asr-error"));
+    if (sum.asr_skipped) box.appendChild(el("p", sum.asr_skipped, "pauses-asr-error"));
     if (sum.items && sum.items.length) {
       var list = el("ul", undefined, "pauses-list");
       sum.items.forEach(function (s) {

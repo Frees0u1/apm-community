@@ -162,7 +162,7 @@ The decoded audio stays in memory as 32-bit float for each channel, at the sampl
 
 ## Level 1: speech-to-text with whisper.cpp
 
-Level 0 finds pauses only. Level 1 also finds filler words, false starts and retakes. It needs a script in the project and the [whisper.cpp](https://github.com/ggml-org/whisper.cpp) command line tool. To set it up:
+Level 0 finds pauses only. Level 1 also finds filler words, and, with a script, false starts and retakes. It needs the [whisper.cpp](https://github.com/ggml-org/whisper.cpp) command line tool. A script is optional. To set it up:
 
 1. Install whisper.cpp. The server calls the `whisper-cli` command by default. Older builds name it `main`: set `asr.binary` for them.
 2. Download a model file, for example `ggml-base.bin`, with the script `models/download-ggml-model.sh` of whisper.cpp. A model for one language (`ggml-base.en.bin`) is faster for English.
@@ -178,17 +178,37 @@ language = "en"
 
 If `asr.provider` is `whisper_cpp` and `asr.model` is empty, the server stops at start.
 
+**Chinese speech.** Whisper often removes filler words from its text. A prompt that contains filler words makes it keep them. Use a model for more than one language (not a `.en` model). Put these lines in `config.local.toml`:
+
+```toml
+[asr]
+provider = "whisper_cpp"
+model = "/path/to/ggml-base.bin"
+language = "zh"
+prompt = "嗯，那个，我们今天就是来聊一下这个话题。呃，其实啊，额，这个事情很简单。"
+
+[pauses]
+min_pause_ms = 500
+keep_pause_ms = 250
+```
+
+The pause values `500` and `250` suit Chinese speech. The defaults in `config.toml` do not change.
+
+**Without a script.** The speech stage runs also when the project has no script. The job then finds filler words only. It makes no `false-start` segment, no `retake` segment and no `missing_lines`. The fillers 嗯, 呃 and 额 are applied cuts. The fillers 啊, 那个 and 就是 are suggestions (`suggestion: true`, lower confidence), because each one is often a real word. You decide on each suggestion before the render applies it.
+
+**Filler list.** The default fillers are `um`, `umm`, `uh`, `uhh`, `er`, `erm`, `ah`, `hmm`, `hm`, `mm`, `mmm`, `uhm`, `嗯`, `呃`, `啊`, `额`, `那个` and `就是`. A filler of more than one character can span adjacent units. Whisper gives Chinese speech as one unit for each character, so `那` and `个` together match `那个`. The segment goes from the start of the first unit to the end of the last unit.
+
 Then select **Find pauses**. The job runs in two stages. The first half of the progress bar is the pause stage. The second half is the speech stage. The speech stage works like this:
 
 1. `ffmpeg` converts `master.wav` to a temporary 16 kHz mono WAV file.
 2. `whisper-cli` runs with `-oj -ml 1`: JSON output, one token for each segment. The option `-sow` is not used, because it splits only on spaces and Chinese speech would come back as one segment. The server joins the tokens into timed units and reads the times from the JSON. A token with a leading space starts a new unit. A Chinese, Japanese or Korean token also starts a new unit. A letter or digit after a Chinese, Japanese or Korean character starts a new unit, so `用Python` gives two units. Any other token continues the current unit, so `demo` and `.` give `demo.`. Whisper can split one UTF-8 character over two or more segments. The server joins these segments first and then applies the rules to the whole character. A unit spans from its first segment to its last. The server drops bytes that never form a valid character. A marker such as `[BLANK_AUDIO]` or `(music)` is dropped, also when whisper writes it as several tokens.
-3. The `align` package compares the words with the script. `Merge` adds the `filler`, `false-start` and `retake` segments to the pause segments. The script lines that the speaker did not read go to `missing_lines` in `edl.json`.
+3. The `align` package compares the words with the script. `Merge` adds the `filler`, `false-start` and `retake` segments to the pause segments. The script lines that the speaker did not read go to `missing_lines` in `edl.json`. With no script, the package returns the `filler` segments only.
 
 The temporary files are in a temporary folder. The server removes the folder when the stage ends. Both programs run without a shell and without stdin.
 
-The job does not run the speech stage when `asr.provider` is `none` or when the script is empty. If the speech stage fails, the job keeps the pause result and the summary has an `asr_error` text. The details go to the server log only.
+The job does not run the speech stage when `asr.provider` is `none` or when no provider is configured. In that case the summary has an `asr_skipped` text that gives the reason, and the page shows it. If the speech stage fails, the job keeps the pause result and the summary has an `asr_error` text. The details go to the server log only.
 
-The summary also gives `by_reason` (the number of segments for each reason) and `missing_lines`. The page shows both, and `asr_error`.
+The summary also gives `by_reason` (the number of segments for each reason) and `missing_lines`. The page shows both, and `asr_skipped` and `asr_error`.
 
 The command line flags follow whisper.cpp 1.7 (`whisper-cli`). A newer version can change the flags or the JSON. The unit tests read stored output in this format (`internal/provider/testdata/whisper_en.json`, `whisper_en_split.json` and `whisper_zh.json`). The Chinese file reproduces the byte layout of a split character: it is not a capture from a real run. CI downloads no model. To test the real tool on your machine:
 
