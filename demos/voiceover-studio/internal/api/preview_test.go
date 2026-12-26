@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -164,8 +165,9 @@ func TestPreviewFallsBackToMaster(t *testing.T) {
 			if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "audio/wav" || rec.Body.String() != "WAV:data" {
 				t.Errorf("reply = %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body)
 			}
-			if got := rec.Header().Get("Cache-Control"); got != wantCache {
-				t.Errorf("Cache-Control = %q", got)
+			// The preview may exist later at this URL, so the browser must not keep the WAV.
+			if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", got)
 			}
 			if _, err := os.Stat(filepath.Join(dir, "preview.flac")); err == nil {
 				t.Error("a failed encode left a preview file")
@@ -201,5 +203,107 @@ func TestPreviewNotFound(t *testing.T) {
 	}
 	if rec := e.get(path); rec.Code != http.StatusNotFound {
 		t.Errorf("no master: status = %d, want 404", rec.Code)
+	}
+}
+
+// idsOf returns the project and recording IDs of a preview path.
+func idsOf(path string) (pid, rid string) {
+	parts := strings.Split(path, "/")
+	return parts[2], parts[4]
+}
+
+// The encode must not stop when the request that started it ends.
+func TestPreviewEncodeSurvivesRequestCancel(t *testing.T) {
+	e := newEnv(t)
+	path, dir := uploadOne(t, e)
+	pid, rid := idsOf(path)
+	ctx, cancel := context.WithCancel(context.Background())
+	started, release := make(chan struct{}), make(chan struct{})
+	e.srv.previewer = func(c context.Context, master, dst string) error {
+		close(started)
+		<-release
+		if err := c.Err(); err != nil {
+			return err
+		}
+		return os.WriteFile(dst, []byte("FLAC"), 0o644)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.srv.ensurePreview(ctx, pid, rid, dir)
+		done <- err
+	}()
+	<-started
+	cancel()
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("ensurePreview after cancel: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "preview.flac")); err != nil {
+		t.Errorf("preview missing: %v", err)
+	}
+}
+
+// A request that ended before it got the lock starts no encode.
+func TestPreviewEndedRequestStartsNoEncode(t *testing.T) {
+	e := newEnv(t)
+	path, dir := uploadOne(t, e)
+	pid, rid := idsOf(path)
+	c := &countingPreviewer{}
+	e.srv.previewer = c.run
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := e.srv.ensurePreview(ctx, pid, rid, dir); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
+	}
+	if c.n.Load() != 0 {
+		t.Errorf("encodes = %d, want 0", c.n.Load())
+	}
+}
+
+// Requests that wait behind a failed encode send the fallback and run no new encode.
+func TestPreviewFailureIsNotRetriedAtOnce(t *testing.T) {
+	e := newEnv(t)
+	path, _ := uploadOne(t, e)
+	c := &countingPreviewer{err: errors.New("boom")}
+	e.srv.previewer = c.run
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if rec := e.get(path); rec.Code != http.StatusOK || rec.Body.String() != "WAV:data" {
+				t.Errorf("reply = %d %q", rec.Code, rec.Body)
+			}
+		}()
+	}
+	wg.Wait()
+	if c.n.Load() != 1 {
+		t.Errorf("encodes = %d, want 1", c.n.Load())
+	}
+	// After the retry time, the next request tries again and can succeed.
+	old := previewRetryAfter
+	previewRetryAfter = 0
+	defer func() { previewRetryAfter = old }()
+	c.err = nil
+	rec := e.get(path)
+	if rec.Header().Get("Content-Type") != "audio/flac" || c.n.Load() != 2 {
+		t.Errorf("retry = %q after %d encodes", rec.Header().Get("Content-Type"), c.n.Load())
+	}
+}
+
+// A crash in the middle of an encode leaves a temp file. The next encode removes it.
+func TestPreviewRemovesStaleTemp(t *testing.T) {
+	e := newEnv(t)
+	path, dir := uploadOne(t, e)
+	stale := filepath.Join(dir, "preview-1.tmp")
+	if err := os.WriteFile(stale, []byte("partial"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.previewer = (&countingPreviewer{}).run
+	if rec := e.get(path); rec.Header().Get("Content-Type") != "audio/flac" {
+		t.Fatalf("reply = %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("stale temp file still there: %v", err)
 	}
 }
