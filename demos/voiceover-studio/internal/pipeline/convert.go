@@ -57,6 +57,25 @@ func ToMaster(ctx context.Context, ffmpegPath, src, dst string) error {
 	return nil
 }
 
+// ToPreview encodes the master WAV file to a FLAC file at dst. FLAC is
+// lossless, and the command sets no sample rate and no channel count, so the
+// preview has the same sample rate, channels and sample count as the master.
+// ffmpeg runs without a shell and reads only the file protocol. A failed run
+// removes nothing: the caller cleans up.
+func ToPreview(ctx context.Context, ffmpegPath, master, dst string) error {
+	ctx, cancel := context.WithTimeout(ctx, convertTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, ffmpegPath,
+		"-nostdin", "-y", "-protocol_whitelist", "file", "-f", "wav", "-i", "file:"+master,
+		"-vn", "-c:a", "flac", "-f", "flac", "file:"+dst)
+	var out bytes.Buffer
+	cmd.Stderr = &out
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("ffmpeg: %w: %s", err, tail(out.String(), 400))
+	}
+	return nil
+}
+
 // Info describes an audio file.
 type Info struct {
 	SampleRate int

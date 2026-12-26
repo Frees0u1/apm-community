@@ -301,6 +301,7 @@ The server keeps all data as files in the data directory (`data_dir`, default `d
 <data_dir>/projects/<id>/project.json
 <data_dir>/projects/<id>/recordings/<rid>/original.webm (or .mp4, .ogg)
 <data_dir>/projects/<id>/recordings/<rid>/master.wav
+<data_dir>/projects/<id>/recordings/<rid>/preview.flac (after the upload or the first preview request)
 <data_dir>/projects/<id>/recordings/<rid>/edl.json (after pause detection)
 <data_dir>/projects/<id>/recordings/<rid>/transcript.json (after pause detection)
 <data_dir>/projects/<id>/renders/<render_id>/render.json (after a render)
@@ -311,6 +312,7 @@ The server keeps all data as files in the data directory (`data_dir`, default `d
 - `project.json` holds the name, the script and the list of recordings.
 - `original.*` is the upload without changes.
 - `master.wav` is the converted file: 48 kHz, mono, 16-bit PCM.
+- `preview.flac` is a lossless FLAC copy of `master.wav`. It has the same sample rate, channels and sample count. The server makes it with `ffmpeg` after the upload. For a recording that has no preview, the first request makes it. Requests for one recording make it once only. The route is `GET /projects/{id}/recordings/{rid}/preview`. It answers 404 for an unknown recording. When `ffmpeg` is missing or the encode fails, the route sends `master.wav` with `Content-Type: audio/wav` and `Cache-Control: no-store`, and never answers 5xx. After a failed encode, the server does not try again for that recording for 30 seconds. An encode does not stop when the request that started it ends. The server removes a temporary file that a crash left. `master.wav` and the preview send `Cache-Control: private, max-age=31536000, immutable`, because the server never changes them.
 - `edl.json` is the edit decision list. It holds the source duration, the detection settings and the segments. All times are seconds in the source. The optional list `missing_lines` holds the script lines that the speaker did not read. Each entry has the line `index` (from 0) and the `text`. Each segment can have a `decision` (see "Review the EDL"). A new detection replaces the file.
 - `transcript.json` holds the recognized units (`text`, `start`, `end`, in seconds in the source) and the joined `text`. After a detection without recognized text, it holds `units: []` and one of `asr_skipped` or `asr_error`. A new detection replaces the file.
 - `render.json` holds the render settings, the source and output durations, the creation time and the recording that made the render first.

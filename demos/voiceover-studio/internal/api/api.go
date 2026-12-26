@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"io"
 	"io/fs"
+	"log"
 	"mime"
 	"net/http"
 	"net/url"
@@ -61,6 +62,8 @@ type Server struct {
 	jobTimeout time.Duration
 	maxUpload  int64
 	edlLocks   edlLocks
+	previewer  Previewer // nil when ffmpeg is missing
+	previews   previewLocks
 
 	renderer       Renderer // nil when ffmpeg is missing
 	renderSettings pipeline.RenderSettings
@@ -86,6 +89,9 @@ func New(web fs.FS, asrName string, asr provider.ASR, llmName string, llm provid
 	if ffmpegPath != "" {
 		s.convert = func(ctx context.Context, src, dst string) error {
 			return pipeline.ToMaster(ctx, ffmpegPath, src, dst)
+		}
+		s.previewer = func(ctx context.Context, master, dst string) error {
+			return pipeline.ToPreview(ctx, ffmpegPath, master, dst)
 		}
 		s.renderer = func(ctx context.Context, master string, kept []edl.Interval, rs pipeline.RenderSettings, dir string) error {
 			wav := filepath.Join(dir, store.RenderWAV)
@@ -117,6 +123,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /projects/{id}/polish/accept", s.polishAccept)
 	mux.HandleFunc("POST /projects/{id}/recordings", s.upload)
 	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/master.wav", s.master)
+	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/preview", s.preview)
 	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/pauses", s.startPauses)
 	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/pauses/events", s.pauseEvents)
 	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/edl.json", s.edlJSON)
@@ -328,7 +335,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, "上传失败")
 		return
 	}
-	if err := s.convert(r.Context(), filepath.Join(dir, orig), filepath.Join(dir, "master.wav")); err != nil {
+	if err := s.convert(r.Context(), filepath.Join(dir, orig), filepath.Join(dir, masterFile)); err != nil {
 		fail(http.StatusUnprocessableEntity, "服务器无法转换这段录音")
 		return
 	}
@@ -336,6 +343,10 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(http.StatusInternalServerError, "存储失败")
 		return
+	}
+	// The preview is a copy of the master file. A failed encode does not fail the upload.
+	if _, err := s.ensurePreview(r.Context(), p.ID, rid, dir); err != nil && !errors.Is(err, errNoPreviewer) {
+		log.Printf("preview of recording %s: %v", rid, err)
 	}
 	s.render(w, "recordings", p)
 }
@@ -366,11 +377,10 @@ func (s *Server) master(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	file := filepath.Join(dir, "master.wav")
+	file := filepath.Join(dir, masterFile)
 	if _, err := os.Stat(file); err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", "audio/wav")
-	http.ServeFile(w, r, file)
+	serveImmutable(w, r, file, "audio/wav")
 }
