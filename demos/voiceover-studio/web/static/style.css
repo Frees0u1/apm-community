@@ -220,7 +220,22 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }
-@media (prefers-reduced-motion: reduce) { .transcript-unit { transition: none; } .transcript-menu { animation: none; } }
+/* The 改字 field. It stays in the page flow, and on a phone transcript.js fixes it at the
+   bottom of the visual viewport (class transcript-replace-fixed) so the iOS keyboard does not cover it. */
+.transcript-replace { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0.5rem 0; padding: 0.5rem 0.65rem; border: 1px solid #d8d8d8; border-radius: 8px; background: #fff; animation: replace-in 0.14s ease-out; }
+.transcript-replace[hidden] { display: none; }
+.transcript-replace-label { display: flex; flex: 1 1 14rem; align-items: center; gap: 0.4rem; }
+.transcript-replace-input { flex: 1 1 auto; min-width: 0; min-height: 2.25rem; padding: 0 0.5rem; font: inherit; font-size: 16px; }
+.transcript-replace-all-label { display: flex; align-items: center; gap: 0.35rem; }
+.transcript-replace-buttons { display: flex; gap: 0.4rem; }
+.transcript-replace-status { flex: 1 1 100%; margin: 0; color: #b42318; font-size: 0.9rem; }
+.transcript-replace-status[hidden] { display: none; }
+.transcript-replace-fixed { position: fixed; z-index: 20; margin: 0; box-sizing: border-box; border-radius: 10px 10px 0 0; box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.16); animation: none; }
+@keyframes replace-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .transcript-unit { transition: none; } .transcript-menu { animation: none; } .transcript-replace { animation: none; } }
 .transcript-note { margin: 0.25rem 0; }
 .review-list { list-style: none; margin: 0.75rem 0 0; padding: 0; font-size: 0.9rem; font-variant-numeric: tabular-nums; border: 1px solid #e3e3e3; border-radius: 8px; background: #fff; overflow: hidden; }
 .review-list:empty { display: none; }
@@ -293,7 +308,12 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
   .transcript-text { font-size: 18px; line-height: 2; max-height: 14rem; }
   .transcript-unit { padding: 0 0.15em; }
   .transcript-range { flex: 1 1 100%; margin: 0; }
-  .transcript-actions button { flex: 1 1 0; min-width: 44px; min-height: 44px; padding-left: 0.25rem; padding-right: 0.25rem; white-space: nowrap; touch-action: manipulation; }
+  .transcript-actions button { flex: 1 1 auto; min-width: 44px; min-height: 44px; padding-left: 0.25rem; padding-right: 0.25rem; white-space: nowrap; touch-action: manipulation; }
+  .transcript-replace-input { min-height: 44px; font-size: 16px; }
+  .transcript-replace-all-label { min-height: 44px; }
+  .transcript-replace-all-label input { width: 22px; height: 22px; }
+  .transcript-replace-buttons { flex: 1 1 100%; }
+  .transcript-replace-buttons button { flex: 1 1 0; min-width: 44px; min-height: 44px; touch-action: manipulation; }
 }
 @keyframes polish-in {
   from { opacity: 0; transform: translateY(-4px); }

@@ -18,9 +18,19 @@
   var panels = new WeakMap();
   var nextId = 0; // the id of the last edit request, so a result matches its request
 
-  // Characters that run together with no space: CJK text and full-width punctuation.
-  // The rule matches JoinText in internal/align/join.go.
-  var CJK_SIDE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\u3000-\u303f\uff00-\uffef\u2018-\u201d\u2026]/;
+  // Characters that run together with no space: a Han, Hiragana, Katakana or Hangul
+  // character, or punctuation outside ASCII. This is cjkSide in internal/align/join.go.
+  // The rule must stay equal to it: the "old" text of a replacement is compared with the
+  // JoinText of the server, and a different space gives 409 on every try.
+  var CJK_SIDE = /^(?:[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|(?![\x00-\x7f])\p{P})$/u;
+
+  // joinGap tells whether JoinText puts a space between the units prev and next.
+  // It reads the last and the first character by code point, not by UTF-16 unit.
+  function joinGap(prev, next) {
+    var last = Array.from(prev).pop();
+    var first = Array.from(next)[0];
+    return !(CJK_SIDE.test(last) && CJK_SIDE.test(first));
+  }
 
   function el(tag, text, cls) {
     var e = document.createElement(tag);
@@ -85,9 +95,11 @@
   function showNote(root, st, msg) {
     var p = parts(root);
     st.units = [];
+    st.server = [];
     st.text = "";
     st.sel = null;
     st.anchor = undefined;
+    closeReplace(root, st);
     paint(root, st);
     p.text.replaceChildren();
     p.note.textContent = msg;
@@ -103,17 +115,21 @@
     st.sel = null;
     st.anchor = undefined;
     st.text = data.text || "";
+    // The server units, with the empty ones. A shown unit keeps its server index idx,
+    // because the units with no text are not shown and so shift the positions.
+    st.server = data.units;
+    closeReplace(root, st);
     var prev = "";
-    data.units.forEach(function (u) {
+    data.units.forEach(function (u, idx) {
       if (!u.text) return;
-      if (prev && !(CJK_SIDE.test(prev.slice(-1)) && CJK_SIDE.test(u.text.charAt(0)))) {
+      if (prev && joinGap(prev, u.text)) {
         p.text.appendChild(document.createTextNode(" "));
       }
       var node = el("button", u.text, "transcript-unit");
       node.type = "button";
       node.title = u.start.toFixed(2) + " s";
       p.text.appendChild(node);
-      st.units.push({ node: node, start: u.start, end: u.end });
+      st.units.push({ node: node, start: u.start, end: u.end, idx: idx });
       prev = u.text;
     });
     p.use.disabled = !st.text;
@@ -206,6 +222,8 @@
 
   function paint(root, st) {
     var r = range(st);
+    // The field belongs to one selection. A new or a cleared selection closes it.
+    if (st.rep && (!st.sel || st.sel.lo !== st.rep.lo || st.sel.hi !== st.rep.hi)) closeReplace(root, st);
     st.units.forEach(function (u, i) {
       u.node.classList.toggle("transcript-selected", !!st.sel && i >= st.sel.lo && i <= st.sel.hi);
     });
@@ -379,6 +397,178 @@
     if (ev.detail.ok) clear(root, st);
   });
 
+  // --- Replace ---------------------------------------------------------------
+  // 改字 opens one field for the selection. 保存 posts the server unit indices
+  // (end is exclusive) and the text that the client showed as "old". A panel that is out
+  // of date gets 409 from the server, and so no wrong text is replaced. The reply is the
+  // new transcript, and render() draws it. The cut marks stay, because they come from
+  // the EDL, which a replacement does not change.
+  // On a phone the field is fixed at the bottom of the visual viewport, so the iOS
+  // keyboard does not cover it.
+
+  function joinServer(units) {
+    var out = "";
+    var prev = "";
+    units.forEach(function (u) {
+      if (!u.text) return;
+      if (prev && joinGap(prev, u.text)) out += " ";
+      out += u.text;
+      prev = u.text;
+    });
+    return out;
+  }
+
+  function replaceParts(root) {
+    var f = root.querySelector(".transcript-replace");
+    return f && {
+      field: f,
+      input: f.querySelector(".transcript-replace-input"),
+      all: f.querySelector(".transcript-replace-all"),
+      save: f.querySelector(".transcript-replace-save"),
+      status: f.querySelector(".transcript-replace-status")
+    };
+  }
+
+  function replaceMessage(p, msg) {
+    p.status.textContent = msg;
+    p.status.hidden = !msg;
+    // The message changes the height. A fixed field must keep its bottom edge on the screen.
+    placeReplaces();
+  }
+
+  function openReplace(root, st) {
+    var p = replaceParts(root);
+    var first = st.sel && st.units[st.sel.lo];
+    var last = st.sel && st.units[st.sel.hi];
+    if (!p || !first || !last) return;
+    var old = joinServer(st.server.slice(first.idx, last.idx + 1));
+    st.rep = { lo: st.sel.lo, hi: st.sel.hi, start: first.idx, end: last.idx + 1, old: old, busy: false, menu: st.menu };
+    p.input.value = old;
+    p.all.checked = false;
+    p.save.disabled = false;
+    replaceMessage(p, "");
+    // The menu would cover the field on a phone, and the selection stays painted.
+    st.menu = false;
+    p.field.hidden = false;
+    placeReplace(root, st);
+    // The menu has aria-hidden. The focus must leave it for the input.
+    p.input.focus({ preventScroll: true });
+    p.input.select();
+    paint(root, st);
+  }
+
+  // closeReplace closes the field. With backToMenu (取消 and Escape), the selection stays
+  // and a touch selection gets its menu back. Any other close comes from a new or a cleared
+  // selection, and select() or clear() has set the menu for it already.
+  function closeReplace(root, st, backToMenu) {
+    if (!st.rep) return;
+    var menu = st.rep.menu;
+    st.rep = null;
+    var p = replaceParts(root);
+    if (!p) return;
+    p.field.hidden = true;
+    p.field.classList.remove("transcript-replace-fixed");
+    p.field.style.top = p.field.style.left = p.field.style.width = "";
+    // A focus that was in the field goes back to the text, so the keyboard shortcuts work.
+    if (p.field.contains(document.activeElement)) {
+      var text = root.querySelector(".transcript-text");
+      if (text) text.focus({ preventScroll: true });
+    }
+    if (backToMenu && st.sel) {
+      st.menu = menu;
+      paint(root, st);
+    }
+  }
+
+  // placeReplace puts the field at the bottom of the visual viewport on a phone. Without
+  // visualViewport, or on a wide screen, the field stays in the page flow.
+  var PHONE = window.matchMedia ? window.matchMedia("(max-width: 40rem)") : null;
+
+  function placeReplace(root, st) {
+    var p = replaceParts(root);
+    if (!p || !st.rep) return;
+    var vv = window.visualViewport;
+    if (!vv || !PHONE || !PHONE.matches) {
+      p.field.classList.remove("transcript-replace-fixed");
+      p.field.style.top = p.field.style.left = p.field.style.width = "";
+      return;
+    }
+    p.field.classList.add("transcript-replace-fixed");
+    p.field.style.width = vv.width + "px";
+    p.field.style.left = vv.offsetLeft + "px";
+    p.field.style.top = Math.max(vv.offsetTop, vv.offsetTop + vv.height - p.field.offsetHeight) + "px";
+  }
+
+  function placeReplaces() {
+    document.querySelectorAll(".review").forEach(function (root) {
+      var st = panels.get(root);
+      if (st && st.rep) placeReplace(root, st);
+    });
+  }
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", placeReplaces);
+    window.visualViewport.addEventListener("scroll", placeReplaces);
+  }
+  window.addEventListener("resize", placeReplaces);
+
+  function saveReplace(root, st) {
+    var rep = st.rep;
+    var p = replaceParts(root);
+    if (!rep || !p || rep.busy) return;
+    var text = p.input.value;
+    if (!text.trim()) {
+      replaceMessage(p, "请输入文字。");
+      p.input.focus({ preventScroll: true });
+      return;
+    }
+    rep.busy = true;
+    p.save.disabled = true;
+    replaceMessage(p, "");
+    fetch(root.dataset.replace, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ start: rep.start, end: rep.end, text: text, all: p.all.checked, old: rep.old })
+    }).then(function (r) {
+      if (r.ok) {
+        return r.json().then(function (data) {
+          // The server saved the text. Draw it even when the selection changed meanwhile,
+          // so the panel never shows the old text next to the stored new text.
+          render(root, st, data);
+        });
+      }
+      // The server sends its reason as plain text. A 404 holds JSON with another reason.
+      return r.text().then(function (t) {
+        var msg = t.trim();
+        if (r.status === 404 || msg.charAt(0) === "{") msg = "这段录音没有识别文本。";
+        throw new Error(msg || "无法保存");
+      });
+    }).catch(function (err) {
+      if (st.rep !== rep) return;
+      rep.busy = false;
+      p.save.disabled = false;
+      replaceMessage(p, err instanceof TypeError ? "无法保存,请检查网络。" : err.message);
+    });
+  }
+
+  document.addEventListener("keydown", function (ev) {
+    var t = ev.target;
+    var inField = t.closest && t.closest(".transcript-replace");
+    if (ev.key === "Escape") {
+      // Escape closes the field of the panel that has the focus, or any open field.
+      document.querySelectorAll(".review").forEach(function (root) {
+        var st = panels.get(root);
+        if (st && st.rep) closeReplace(root, st, true);
+      });
+      return;
+    }
+    if (ev.key === "Enter" && inField && t.tagName === "INPUT" && t.type === "text" && !ev.isComposing) {
+      var root = t.closest(".review");
+      ev.preventDefault();
+      if (root) saveReplace(root, state(root));
+    }
+  });
+
   // --- Touch -----------------------------------------------------------------
   // A finger never drags a selection: a vertical move is a scroll. A long press on a
   // unit starts a selection there. While a selection exists, a tap on a unit sets the
@@ -547,8 +737,12 @@
       // ignores aria-hidden and a screen reader announces two action groups.
       var field = root.querySelector(".transcript-text");
       if (field) field.focus({ preventScroll: true });
+      if (what === "replace") return openReplace(root, st);
       return what === "cancel" ? clear(root, st) : act(root, st, what);
     }
+    if (t.closest(".transcript-replace-selected")) return openReplace(root, st);
+    if (t.closest(".transcript-replace-save")) return saveReplace(root, st);
+    if (t.closest(".transcript-replace-cancel")) return closeReplace(root, st, true);
     if (t.closest(".transcript-cut-selected")) return act(root, st, "cut");
     if (t.closest(".transcript-restore-selected")) return act(root, st, "restore");
     if (t.closest(".transcript-audition-selected")) return act(root, st, "audition");
