@@ -337,3 +337,45 @@ func TestTranscribeMissingBinary(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+// AC-2: SplitText follows the unit rules of joinTokens for CJK, Latin words,
+// mixed text and punctuation.
+func TestSplitText(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want []string
+	}{
+		{"CJK", "欢迎来到", []string{"欢", "迎", "来", "到"}},
+		{"Latin words", "hello world", []string{"hello", "world"}},
+		{"mixed", "OK哈尔滨2024年", []string{"OK", "哈", "尔", "滨", "2024", "年"}},
+		{"CJK punctuation", "哈尔滨，冻。", []string{"哈", "尔", "滨，", "冻。"}},
+		{"Latin punctuation", "hello, world!", []string{"hello,", "world!"}},
+		{"apostrophe", "don’t stop", []string{"don’t", "stop"}},
+		{"white space", " \t a \n b  ", []string{"a", "b"}},
+		{"trailing bracket", "好(吧", []string{"好(", "吧"}},
+		{"empty", "", nil},
+		{"only space", " \n", nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := SplitText(tc.text)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("SplitText(%q) = %q, want %q", tc.text, got, tc.want)
+			}
+			// The same text, written by whisper as one token for each character,
+			// gives the same units.
+			var tokens []token
+			for i, r := range tc.text {
+				tokens = append(tokens, token{text: []byte(string(r)), start: int64(i), end: int64(i + 1)})
+			}
+			var viaJoin []string
+			for _, w := range joinTokens(tokens) {
+				viaJoin = append(viaJoin, w.Text)
+			}
+			if !reflect.DeepEqual(got, viaJoin) {
+				t.Errorf("SplitText = %q, joinTokens = %q", got, viaJoin)
+			}
+		})
+	}
+}

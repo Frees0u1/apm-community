@@ -71,6 +71,8 @@ type Server struct {
 	renders        renderGroup
 	renderSlot     chan struct{}
 	renderTimeout  time.Duration
+
+	glossary func(pid, old, new string) // nil: no glossary yet; set by a test to see the calls
 }
 
 // New builds a Server from an FS that holds templates/ and static/. It makes
@@ -129,6 +131,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/pauses/events", s.pauseEvents)
 	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/edl.json", s.edlJSON)
 	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/transcript.json", s.transcriptJSON)
+	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/transcript/replace", s.replaceTranscript)
 	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/edl/decision", s.edlDecision)
 	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/edl/cut", s.edlCut)
 	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/edl/restore", s.edlRestore)
