@@ -21,6 +21,7 @@
 
   var DEFAULT_CROSSFADE_MS = 20;
   var AROUND_SECONDS = 2;
+  var AUDITION_SECONDS = 1;
   var PEAK_BUCKETS = 8000; // points for each channel of the waveform
 
   var panels = new WeakMap();
@@ -454,23 +455,40 @@
     draw(st);
   }
 
+  // playRange plays a source range with pad seconds before and after it, in the
+  // current mode.
+  function playRange(root, start, end, pad) {
+    var st = state(root);
+    if (!st.map) return;
+    var a;
+    var b;
+    if (st.mode === "source") {
+      a = start - pad;
+      b = end + pad;
+    } else {
+      // A cut is one point in output time. A range that stays has its own length.
+      a = toOutput(st.map, start) - pad;
+      b = toOutput(st.map, end) + pad;
+    }
+    play(root, Math.max(0, a), b, true);
+  }
+
   // around plays 2 s before and 2 s after one segment, in the current mode.
   function around(root, index) {
     var st = state(root);
     var seg = st.edl && st.edl.segments[index];
-    if (!seg || !st.map) return;
-    var a;
-    var b;
-    if (st.mode === "source") {
-      a = seg.start - AROUND_SECONDS;
-      b = seg.end + AROUND_SECONDS;
-    } else {
-      // A cut is one point in output time. A segment that stays has its own length.
-      a = toOutput(st.map, seg.start) - AROUND_SECONDS;
-      b = toOutput(st.map, seg.end) + AROUND_SECONDS;
-    }
-    play(root, Math.max(0, a), b, true);
+    if (!seg) return;
+    playRange(root, seg.start, seg.end, AROUND_SECONDS);
   }
+
+  // transcript.js sends this event for 试听所选: 1 s before and 1 s after the range.
+  document.addEventListener("transcript:audition", function (ev) {
+    var root = ev.target.closest && ev.target.closest(".review");
+    var d = ev.detail;
+    if (root && d && typeof d.start === "number" && typeof d.end === "number") {
+      playRange(root, d.start, d.end, AUDITION_SECONDS);
+    }
+  });
 
   document.addEventListener("review:edl", function (ev) {
     var root = ev.target;

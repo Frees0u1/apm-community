@@ -393,6 +393,138 @@ class Check:
         for unit, w in zip((units.nth(0), units.nth(1)), expected(), strict=True):
             (expect(unit).to_have_class if w else expect(unit).not_to_have_class)(mark)
 
+    def transcript_select(self) -> None:
+        """At 1280 px the user selects units, deletes them and restores them.
+
+        The fake ASR gives hello 0.0-0.5 and world 0.6-1.0. The server snaps the edges
+        to silence, so the step checks the stored EDL by the midpoint of each unit, as
+        transcript_marks does, and never by an exact time. The step runs after the
+        reload of the step before, so it opens the panel again.
+        """
+        p = self.page
+        p.set_viewport_size({"width": WIDE, "height": 900})
+        root = p.locator(".review").first
+        root.locator(".review-open").click()
+        units = root.locator(".transcript-unit")
+        expect(units).to_have_count(2)
+        bar = root.locator(".transcript-actions")
+        selected = re.compile(r"transcript-selected")
+        cut = re.compile(r"transcript-cut")
+        mids = (0.25, 0.8)
+        # Start from a known state: the preview is in source mode, at the first unit.
+        root.locator('.preview-mode[data-mode="source"]').click()
+
+        def segments() -> list[dict]:
+            return self.context.request.get(self.base + root.get_attribute("data-edl")).json()[
+                "segments"
+            ]
+
+        def covered() -> list[bool]:
+            return [
+                any((iv := applied_cut(s)) and iv[0] <= m < iv[1] for s in segments()) for m in mids
+            ]
+
+        def select_with_shift() -> None:
+            units.nth(0).click()
+            units.nth(1).click(modifiers=["Shift"])
+
+        def select_with_drag() -> None:
+            a = units.nth(0).bounding_box()
+            b = units.nth(1).bounding_box()
+            p.mouse.move(a["x"] + a["width"] / 2, a["y"] + a["height"] / 2)
+            p.mouse.down()
+            p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2, steps=8)
+            p.mouse.up()
+
+        def both_selected() -> None:
+            for i in (0, 1):
+                expect(units.nth(i)).to_have_class(selected)
+            expect(bar).to_be_visible()
+
+        def nothing_selected() -> None:
+            for i in (0, 1):
+                expect(units.nth(i)).not_to_have_class(selected)
+            expect(bar).to_be_hidden()
+
+        def check_cut(want: bool, what: str) -> None:
+            for i in (0, 1):
+                unit = expect(units.nth(i))
+                (unit.to_have_class if want else unit.not_to_have_class)(cut)
+            got = covered()
+            if got != [want, want]:
+                raise StepError(f"{what}: the stored EDL covers the units as {got}, want {want}")
+
+        def restore_all(what: str) -> None:
+            select_with_drag()
+            both_selected()
+            root.locator(".transcript-restore-selected").click()
+            nothing_selected()
+            check_cut(False, what)
+
+        # A plain click still moves the preview, and it selects nothing.
+        units.nth(1).click()
+        p.wait_for_function(f"w => Math.abs(({POS_JS})() - w) < 0.05", arg=0.6)
+        nothing_selected()
+
+        # A click and a shift-click select both units. 取消 clears the selection.
+        select_with_shift()
+        both_selected()
+        root.locator(".transcript-cancel").click()
+        nothing_selected()
+
+        # 试听所选 starts the preview, and it keeps the selection.
+        select_with_shift()
+        both_selected()
+        root.locator(".transcript-audition-selected").click()
+        expect(root.locator(".preview-play")).to_have_text("停止")
+        both_selected()
+        expect(root.locator(".preview-play")).to_have_text("播放", timeout=10000)
+        root.locator(".transcript-cancel").click()
+        nothing_selected()
+
+        # 删除所选 cuts both units.
+        select_with_shift()
+        both_selected()
+        self.shot("transcript-select", ".transcript")
+        root.locator(".transcript-cut-selected").click()
+        nothing_selected()
+        check_cut(True, "删除所选")
+        if not any(s.get("reason") == "manual" and applied_cut(s) for s in segments()):
+            raise StepError("删除所选 left no applied manual cut in the stored EDL")
+
+        # A mouse drag selects both units, and 恢复所选 restores them.
+        restore_all("恢复所选 after a drag")
+        if not any(s.get("decision") == "rejected" for s in segments()):
+            raise StepError("恢复所选 left no rejected part in the stored EDL")
+
+        # The Delete key does 删除所选 while the transcript has the focus.
+        select_with_shift()
+        both_selected()
+        p.keyboard.press("Delete")
+        nothing_selected()
+        check_cut(True, "the Delete key")
+        restore_all("恢复所选 after the Delete key")
+
+        # A second request while the cut runs must not end the first one. In one task
+        # the page gets the Delete key twice, then a click on 接受 in the segment list.
+        # The cut is still in flight, so review.js drops the click and sends a result
+        # for it at once. The selection must clear after the result of the cut.
+        select_with_shift()
+        both_selected()
+        p.evaluate(
+            """() => {
+                const text = document.querySelector(".review .transcript-text");
+                for (let i = 0; i < 2; i++) {
+                    text.dispatchEvent(new KeyboardEvent("keydown", {
+                        key: "Delete", bubbles: true, cancelable: true }));
+                }
+                document.querySelector(".review .review-accept").click();
+            }"""
+        )
+        nothing_selected()
+        check_cut(True, "the Delete key twice with a click on 接受")
+        restore_all("恢复所选 after the double Delete key")
+
     def review(self) -> None:
         p = self.page
         root = p.locator(".review").first
@@ -652,6 +784,7 @@ class Check:
             ("seek in both modes, one audio request", self.seek),
             ("load error and retry", self.retry),
             ("transcript: show, seek, use as script", self.transcript),
+            ("transcript: select, cut, restore", self.transcript_select),
             ("render", self.render),
         ):
             self.step(name, fn)

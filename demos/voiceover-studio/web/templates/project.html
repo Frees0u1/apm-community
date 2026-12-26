@@ -14,7 +14,7 @@
       </div>
       <div class="pauses-result" hidden></div>
     </div>
-    <div class="review" data-preview="/projects/{{$.ID}}/recordings/{{.ID}}/preview" data-edl="/projects/{{$.ID}}/recordings/{{.ID}}/edl.json" data-transcript="/projects/{{$.ID}}/recordings/{{.ID}}/transcript.json" data-decision="/projects/{{$.ID}}/recordings/{{.ID}}/edl/decision" data-cut="/projects/{{$.ID}}/recordings/{{.ID}}/edl/cut">
+    <div class="review" data-preview="/projects/{{$.ID}}/recordings/{{.ID}}/preview" data-edl="/projects/{{$.ID}}/recordings/{{.ID}}/edl.json" data-transcript="/projects/{{$.ID}}/recordings/{{.ID}}/transcript.json" data-decision="/projects/{{$.ID}}/recordings/{{.ID}}/edl/decision" data-cut="/projects/{{$.ID}}/recordings/{{.ID}}/edl/cut" data-restore="/projects/{{$.ID}}/recordings/{{.ID}}/edl/restore">
       <h4 class="step-title"><span class="step-num">4</span>审阅</h4>
       <div class="row">
         <button type="button" class="review-open btn-primary">审阅</button>
@@ -50,7 +50,14 @@
         <div class="transcript">
           <h5 class="transcript-title">识别文本</h5>
           <p class="transcript-note muted" role="status" hidden></p>
-          <div class="transcript-text" aria-label="识别文本"></div>
+          <div class="transcript-text" aria-label="识别文本" tabindex="0"></div>
+          <div class="transcript-actions" role="group" aria-label="所选文字" hidden>
+            <span class="transcript-range muted"></span>
+            <button type="button" class="transcript-cut-selected btn-secondary">删除所选</button>
+            <button type="button" class="transcript-restore-selected btn-secondary">恢复所选</button>
+            <button type="button" class="transcript-audition-selected btn-secondary">试听所选</button>
+            <button type="button" class="transcript-cancel btn-secondary">取消</button>
+          </div>
           <div class="row">
             <button type="button" class="transcript-use btn-secondary" disabled>用作脚本</button>
           </div>
