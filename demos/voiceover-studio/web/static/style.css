@@ -300,7 +300,14 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
   to { opacity: 1; transform: none; }
 }
 
+.glossary-list { list-style: none; margin: 0.5rem 0; padding: 0; }
+.glossary-item { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; margin: 0.4rem 0; padding: 0.5rem 0.75rem; border: 1px solid #e3e3e3; border-radius: 8px; background: #fafafa; transition: opacity 0.2s ease, transform 0.2s ease; }
+.glossary-item.glossary-leaving { opacity: 0; transform: translateX(-6px); }
+.glossary-pair { display: inline-flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
+.glossary-arrow { color: #666; }
+
 @media (prefers-reduced-motion: reduce) {
+  .glossary-item { transition: none; }
   .polish-compare { animation: none; }
   #rec-toggle[data-state="recording"] { animation: none; }
   .teleprompter { transition: none; }

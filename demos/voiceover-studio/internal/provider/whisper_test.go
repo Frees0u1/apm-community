@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // AC-1: stored whisper.cpp output becomes timed words.
@@ -231,7 +232,7 @@ func TestFFmpegArgs(t *testing.T) {
 
 func TestWhisperArgs(t *testing.T) {
 	w := &whisperCPP{model: "m.bin", language: "zh", prompt: "Grab; rm -rf"}
-	args := w.whisperArgs("in.wav", "/tmp/x/out")
+	args := w.whisperArgs("in.wav", "/tmp/x/out", nil)
 	if !reflect.DeepEqual(args[:4], []string{"-m", "m.bin", "-f", "in.wav"}) {
 		t.Errorf("args = %v", args)
 	}
@@ -244,9 +245,75 @@ func TestWhisperArgs(t *testing.T) {
 		t.Errorf("args = %v", args)
 	}
 	w.prompt = ""
-	for _, a := range w.whisperArgs("in.wav", "o") {
+	for _, a := range w.whisperArgs("in.wav", "o", nil) {
 		if a == "--prompt" {
 			t.Error("empty prompt must add no option")
+		}
+	}
+	// Only blank hints: still no option.
+	for _, a := range w.whisperArgs("in.wav", "o", []string{"", "  "}) {
+		if a == "--prompt" {
+			t.Error("blank hints must add no option")
+		}
+	}
+}
+
+// promptOf returns the value after --prompt, or "" when there is none.
+func promptOf(args []string) string {
+	for i, a := range args {
+		if a == "--prompt" && i+1 < len(args) {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+// AC-5: asr.prompt first, then the hints, without repeats or empty texts.
+func TestWhisperArgsHints(t *testing.T) {
+	w := &whisperCPP{model: "m.bin", language: "zh", prompt: "以下是普通话。"}
+	got := promptOf(w.whisperArgs("in.wav", "o", []string{"Grab", "", "Grab", " 抓取 "}))
+	want := "以下是普通话。，Grab，抓取"
+	if got != want {
+		t.Errorf("prompt = %q, want %q", got, want)
+	}
+	// With no asr.prompt, the hints start the prompt with no separator.
+	w.prompt = ""
+	if got := promptOf(w.whisperArgs("in.wav", "o", []string{"a", "b"})); got != "a，b" {
+		t.Errorf("prompt = %q", got)
+	}
+}
+
+// AC-5: the cut-off. The prompt stops before the first hint that does not fit.
+func TestWhisperPromptBudget(t *testing.T) {
+	base := strings.Repeat("字", 40)
+	long := strings.Repeat("词", 30)
+	// 40 + (1+30) = 71, then + (1+30) = 102 > 100: the second long hint is out.
+	// A later short hint is out too: the cut-off is a stop, not a skip.
+	got := buildPrompt(base, []string{long, strings.Repeat("乙", 30), "短"})
+	want := base + promptSeparator + long
+	if got != want {
+		t.Errorf("prompt = %q, want %q", got, want)
+	}
+	if n := utf8.RuneCountInString(got); n > maxPromptRunes {
+		t.Errorf("prompt has %d runes", n)
+	}
+	// A hint that fits exactly is kept.
+	exact := strings.Repeat("丙", maxPromptRunes-40-1)
+	if got := buildPrompt(base, []string{exact}); utf8.RuneCountInString(got) != maxPromptRunes {
+		t.Errorf("exact hint: %d runes", utf8.RuneCountInString(got))
+	}
+	// With no asr.prompt, there is no separator in the budget.
+	if got := buildPrompt("", []string{strings.Repeat("丁", maxPromptRunes)}); utf8.RuneCountInString(got) != maxPromptRunes {
+		t.Errorf("no base: %d runes", utf8.RuneCountInString(got))
+	}
+}
+
+// AC-5: asr.prompt alone fills (or passes) the budget: no hint, no cut.
+func TestWhisperPromptKeepsBase(t *testing.T) {
+	for _, n := range []int{maxPromptRunes, maxPromptRunes + 50} {
+		base := strings.Repeat("基", n)
+		if got := buildPrompt(base, []string{"a", "b"}); got != base {
+			t.Errorf("base of %d runes changed: %d runes", n, utf8.RuneCountInString(got))
 		}
 	}
 }
@@ -285,7 +352,7 @@ func TestTranscribeRunsBothToolsAndCleansUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	words, err := p.Transcribe(context.Background(), "master.wav")
+	words, err := p.Transcribe(context.Background(), "master.wav", TranscribeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +378,7 @@ func TestTranscribeFailureCleansUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = p.Transcribe(context.Background(), "master.wav")
+	_, err = p.Transcribe(context.Background(), "master.wav", TranscribeOptions{})
 	if err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("err = %v", err)
 	}
@@ -326,14 +393,14 @@ func TestTranscribeFailureCleansUp(t *testing.T) {
 func TestTranscribeMissingOutput(t *testing.T) {
 	ffmpeg, whisper, _ := stubTools(t, "exit 0\n")
 	p, _ := NewASR(ASROptions{Name: NameWhisperCPP, Binary: whisper, Model: "m.bin", FFmpeg: ffmpeg})
-	if _, err := p.Transcribe(context.Background(), "master.wav"); err == nil {
+	if _, err := p.Transcribe(context.Background(), "master.wav", TranscribeOptions{}); err == nil {
 		t.Fatal("want error when whisper.cpp writes no file")
 	}
 }
 
 func TestTranscribeMissingBinary(t *testing.T) {
 	p, _ := NewASR(ASROptions{Name: NameWhisperCPP, Binary: "/nonexistent/whisper", Model: "m.bin", FFmpeg: "/nonexistent/ffmpeg"})
-	if _, err := p.Transcribe(context.Background(), "master.wav"); err == nil {
+	if _, err := p.Transcribe(context.Background(), "master.wav", TranscribeOptions{}); err == nil {
 		t.Fatal("want error")
 	}
 }

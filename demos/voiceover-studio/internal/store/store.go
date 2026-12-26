@@ -39,13 +39,21 @@ type Recording struct {
 	Created  time.Time `json:"created"`
 }
 
-// Project holds a name, a script and its recordings.
+// GlossaryPair is one replacement that a person made for all matches. Old is the
+// text that was replaced. New is the text that replaced it.
+type GlossaryPair struct {
+	Old string `json:"old"`
+	New string `json:"new"`
+}
+
+// Project holds a name, a script, its recordings and its glossary.
 type Project struct {
-	ID         string      `json:"id"`
-	Name       string      `json:"name"`
-	Script     string      `json:"script"`
-	Created    time.Time   `json:"created"`
-	Recordings []Recording `json:"recordings"`
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	Script     string         `json:"script"`
+	Created    time.Time      `json:"created"`
+	Recordings []Recording    `json:"recordings"`
+	Glossary   []GlossaryPair `json:"glossary"`
 }
 
 // Store reads and writes projects. It is safe for concurrent use.
@@ -94,7 +102,7 @@ func (s *Store) Create(name string) (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
-	p := Project{ID: id, Name: name, Created: time.Now().UTC(), Recordings: []Recording{}}
+	p := Project{ID: id, Name: name, Created: time.Now().UTC(), Recordings: []Recording{}, Glossary: []GlossaryPair{}}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := os.MkdirAll(s.projectDir(id), 0o755); err != nil {
@@ -195,6 +203,58 @@ func (s *Store) read(id string) (Project, error) {
 	}
 	if p.Recordings == nil {
 		p.Recordings = []Recording{}
+	}
+	if p.Glossary == nil {
+		p.Glossary = []GlossaryPair{}
+	}
+	return p, nil
+}
+
+// AddGlossary adds the pair (old, new) to the glossary of a project. Both texts
+// lose white space at their ends. A pair with an empty text, or with old equal
+// to new, is not stored. An exact duplicate is skipped. A pair with the same old
+// text replaces the earlier pair in place. Any other pair goes to the end.
+func (s *Store) AddGlossary(pid, old, new string) (Project, error) {
+	old, new = strings.TrimSpace(old), strings.TrimSpace(new)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, err := s.read(pid)
+	if err != nil {
+		return Project{}, err
+	}
+	if old == "" || new == "" || old == new {
+		return p, nil
+	}
+	pair := GlossaryPair{Old: old, New: new}
+	for i, g := range p.Glossary {
+		if g.Old != old {
+			continue
+		}
+		if g == pair {
+			return p, nil
+		}
+		p.Glossary[i] = pair
+		return p, s.write(p)
+	}
+	p.Glossary = append(p.Glossary, pair)
+	return p, s.write(p)
+}
+
+// RemoveGlossary removes the exact pair (old, new) from the glossary of a
+// project. A pair that is not there is no error: the project stays as it is.
+func (s *Store) RemoveGlossary(pid, old, new string) (Project, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, err := s.read(pid)
+	if err != nil {
+		return Project{}, err
+	}
+	pair := GlossaryPair{Old: old, New: new}
+	for i, g := range p.Glossary {
+		if g == pair {
+			p.Glossary = append(p.Glossary[:i:i], p.Glossary[i+1:]...)
+			return p, s.write(p)
+		}
 	}
 	return p, nil
 }

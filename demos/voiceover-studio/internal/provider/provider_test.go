@@ -29,7 +29,7 @@ func TestNewASR(t *testing.T) {
 			if err != nil {
 				return
 			}
-			w, err := p.Transcribe(ctx, "x.wav")
+			w, err := p.Transcribe(ctx, "x.wav", TranscribeOptions{})
 			if errors.Is(err, ErrNotConfigured) != tc.wantNC {
 				t.Fatalf("transcribe err = %v", err)
 			}
@@ -46,7 +46,7 @@ func TestFakeASRWords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err := p.Transcribe(ctx, "x.wav")
+	w, err := p.Transcribe(ctx, "x.wav", TranscribeOptions{})
 	if err != nil || len(w) != 2 || w[0].Text != "hello" || w[1].Text != "world" {
 		t.Fatalf("NewASR(fake) gave %v, %v", w, err)
 	}
@@ -55,14 +55,29 @@ func TestFakeASRWords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := FakeASR{Words: words}.Transcribe(ctx, "x.wav")
+	got, err := FakeASR{Words: words}.Transcribe(ctx, "x.wav", TranscribeOptions{})
 	if err != nil || len(got) != 2 || got[0] != (Word{"hi", 0.1, 0.4}) || got[1].Text != "there" {
 		t.Fatalf("FakeASR with words gave %v, %v", got, err)
 	}
 	// An empty, non-nil list is a real answer: no words.
-	got, err = FakeASR{Words: []Word{}}.Transcribe(ctx, "x.wav")
+	got, err = FakeASR{Words: []Word{}}.Transcribe(ctx, "x.wav", TranscribeOptions{})
 	if err != nil || len(got) != 0 {
 		t.Fatalf("FakeASR with an empty list gave %v, %v", got, err)
+	}
+	// The recorder keeps the hints of each call, also across value copies.
+	rec := &Recorder{}
+	f := FakeASR{Calls: rec}
+	h := []string{"a", "b"}
+	if _, err := f.Transcribe(ctx, "x.wav", TranscribeOptions{Hints: h}); err != nil {
+		t.Fatal(err)
+	}
+	h[0] = "changed"
+	if _, err := f.Transcribe(ctx, "x.wav", TranscribeOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	calls := rec.All()
+	if len(calls) != 2 || len(calls[0].Hints) != 2 || calls[0].Hints[0] != "a" || len(calls[1].Hints) != 0 {
+		t.Fatalf("recorded calls = %+v", calls)
 	}
 	if _, err := LoadWords(strings.NewReader(`{"text":"x"}`)); err == nil {
 		t.Fatal("LoadWords accepted an object")

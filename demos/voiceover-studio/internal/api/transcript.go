@@ -76,12 +76,62 @@ func sameTexts(units []provider.Word, parts []string) bool {
 	return true
 }
 
+// replaceRuns returns a copy of units in which each run that matchRuns finds is
+// replaced by the units of parts. A run keeps its time range, and a run that
+// already has the texts of parts stays as it is. It never changes units.
+func replaceRuns(units []provider.Word, sel, n int, old string, parts []string, all bool) []provider.Word {
+	next := make([]provider.Word, 0, len(units))
+	pos := 0
+	for _, at := range matchRuns(units, sel, n, old, all) {
+		next = append(next, units[pos:at]...)
+		run := units[at : at+n]
+		if sameTexts(run, parts) {
+			next = append(next, run...)
+		} else {
+			next = append(next, spread(run[0].Start, run[n-1].End, parts)...)
+		}
+		pos = at + n
+	}
+	return append(next, units[pos:]...)
+}
+
+// applyGlossary applies the pairs to units in list order, so a later pair sees
+// the result of an earlier one. Each pair replaces every non-overlapping run of
+// units whose joined text equals the old text, from left to right, the same way
+// as a replacement with all. It never changes units.
+func applyGlossary(units []provider.Word, glossary []store.GlossaryPair) []provider.Word {
+	out := append([]provider.Word(nil), units...)
+	for _, g := range glossary {
+		n := len(provider.SplitText(g.Old))
+		parts := provider.SplitText(g.New)
+		if n == 0 || len(parts) == 0 {
+			continue
+		}
+		out = replaceRuns(out, -1, n, g.Old, parts, true)
+	}
+	return out
+}
+
+// glossaryHints returns the new texts of the glossary, in list order.
+func glossaryHints(glossary []store.GlossaryPair) []string {
+	hints := make([]string, 0, len(glossary))
+	for _, g := range glossary {
+		hints = append(hints, g.New)
+	}
+	return hints
+}
+
 // recordGlossary is called once for each replacement that has all set, with the
-// old and the new text. It does nothing yet: the glossary of a project fills it
-// in later. Until then it does nothing unless a test sets s.glossary.
+// old and the new text. It adds the pair to the glossary of the project. A store
+// error goes to the log only: the transcript is saved already, so the reply
+// stays 200. A test can set s.glossary to see the calls instead.
 func (s *Server) recordGlossary(pid, old, new string) {
 	if s.glossary != nil {
 		s.glossary(pid, old, new)
+		return
+	}
+	if _, err := s.store.AddGlossary(pid, old, new); err != nil {
+		log.Printf("add glossary %s: %v", pid, err)
 	}
 }
 
@@ -157,20 +207,7 @@ func (s *Server) replaceTranscript(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "识别文本已变化,请刷新后再试", http.StatusConflict)
 		return
 	}
-	runs := matchRuns(t.Units, start, n, old, req.All)
-	next := make([]provider.Word, 0, len(t.Units))
-	pos := 0
-	for _, at := range runs {
-		next = append(next, t.Units[pos:at]...)
-		run := t.Units[at : at+n]
-		if sameTexts(run, parts) {
-			next = append(next, run...)
-		} else {
-			next = append(next, spread(run[0].Start, run[n-1].End, parts)...)
-		}
-		pos = at + n
-	}
-	next = append(next, t.Units[pos:]...)
+	next := replaceRuns(t.Units, start, n, old, parts, req.All)
 
 	t.Units = next
 	t.Text = align.JoinText(next)

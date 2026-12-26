@@ -73,22 +73,65 @@ func ffmpegArgs(in, out string) []string {
 // one token (-ml 1, with no -sow: -sow splits only on spaces, so Chinese speech
 // would come back as one segment). parseWhisperJSON joins the tokens into units.
 // The result goes to <outPrefix>.json.
-func (w *whisperCPP) whisperArgs(wav, outPrefix string) []string {
+//
+// The prompt is asr.prompt first, then the hints (see buildPrompt).
+func (w *whisperCPP) whisperArgs(wav, outPrefix string, hints []string) []string {
 	args := []string{
 		"-m", w.model, "-f", wav, "-l", w.language,
 		"-oj", "-of", outPrefix, "-ml", "1", "-np",
 	}
-	if w.prompt != "" {
-		args = append(args, "--prompt", w.prompt)
+	if p := buildPrompt(w.prompt, hints); p != "" {
+		args = append(args, "--prompt", p)
 	}
 	return args
+}
+
+// maxPromptRunes is the length limit, in runes, of the whole whisper.cpp prompt
+// when hints are added. whisper.cpp keeps only the last n_text_ctx/2 tokens of
+// the prompt: 224 tokens for the standard models. A longer prompt loses its
+// start, and its start is asr.prompt. One CJK rune can take about 2 tokens, so
+// 100 runes are about 200 tokens in the worst case. That is under 224 tokens.
+// The limit does not cut asr.prompt: when asr.prompt alone is longer, no hint is
+// added.
+const maxPromptRunes = 100
+
+// promptSeparator separates asr.prompt and the hints in the prompt.
+const promptSeparator = "，"
+
+// buildPrompt returns asr.prompt, then the hints. It removes empty and
+// repeated hints. It stops before the first hint that would take the prompt over
+// maxPromptRunes, so asr.prompt is always whole and first.
+func buildPrompt(base string, hints []string) string {
+	out := base
+	n := utf8.RuneCountInString(out)
+	seen := map[string]bool{}
+	for _, h := range hints {
+		h = strings.TrimSpace(h)
+		if h == "" || seen[h] {
+			continue
+		}
+		seen[h] = true
+		add := utf8.RuneCountInString(h)
+		if out != "" {
+			add += utf8.RuneCountInString(promptSeparator)
+		}
+		if n+add > maxPromptRunes {
+			break
+		}
+		if out != "" {
+			out += promptSeparator
+		}
+		out += h
+		n += add
+	}
+	return out
 }
 
 // Transcribe converts audioPath to a temporary 16 kHz WAV, runs whisper.cpp on
 // it and parses the word timestamps. Both programs run without a shell and
 // without stdin. The temporary folder is removed on every path. The error text
 // holds the tail of stderr: the caller logs it and must not show it to a client.
-func (w *whisperCPP) Transcribe(ctx context.Context, audioPath string) ([]Word, error) {
+func (w *whisperCPP) Transcribe(ctx context.Context, audioPath string, opts TranscribeOptions) ([]Word, error) {
 	dir, err := os.MkdirTemp("", "voiceover-asr-")
 	if err != nil {
 		return nil, fmt.Errorf("asr temp dir: %w", err)
@@ -100,7 +143,7 @@ func (w *whisperCPP) Transcribe(ctx context.Context, audioPath string) ([]Word, 
 		return nil, fmt.Errorf("asr convert: %w", err)
 	}
 	prefix := filepath.Join(dir, "out")
-	if err := run(ctx, 0, w.binary, w.whisperArgs(wav, prefix)); err != nil {
+	if err := run(ctx, 0, w.binary, w.whisperArgs(wav, prefix, opts.Hints)); err != nil {
 		return nil, fmt.Errorf("asr whisper.cpp: %w", err)
 	}
 	b, err := os.ReadFile(prefix + ".json")
