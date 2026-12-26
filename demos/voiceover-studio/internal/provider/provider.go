@@ -32,9 +32,17 @@ func LoadWords(r io.Reader) ([]Word, error) {
 	return words, nil
 }
 
+// TranscribeOptions holds the settings of one Transcribe call.
+type TranscribeOptions struct {
+	// Hints are texts that the speaker is likely to say, for example the new
+	// texts of the project glossary. A recognizer can use them to spell rare
+	// words. An implementation can ignore them or use only some of them.
+	Hints []string
+}
+
 // ASR turns audio into timed words.
 type ASR interface {
-	Transcribe(ctx context.Context, audioPath string) ([]Word, error)
+	Transcribe(ctx context.Context, audioPath string, opts TranscribeOptions) ([]Word, error)
 }
 
 // Request is one LLM call.
@@ -133,7 +141,7 @@ func NewLLM(opts LLMOptions) (LLM, error) {
 
 type noneASR struct{}
 
-func (noneASR) Transcribe(context.Context, string) ([]Word, error) {
+func (noneASR) Transcribe(context.Context, string, TranscribeOptions) ([]Word, error) {
 	return nil, fmt.Errorf("asr: %w", ErrNotConfigured)
 }
 
@@ -148,10 +156,37 @@ type FakeASR struct {
 	// Words is the result of Transcribe. With a nil Words, Transcribe returns
 	// two fixed words.
 	Words []Word
+	// Calls, when not nil, records the options of each Transcribe call. Share
+	// one Recorder between copies of the FakeASR value.
+	Calls *Recorder
 }
 
-// Transcribe returns Words, or two fixed words when Words is nil.
-func (f FakeASR) Transcribe(context.Context, string) ([]Word, error) {
+// Recorder records TranscribeOptions. It is safe for concurrent use.
+type Recorder struct {
+	mu    sync.Mutex
+	calls []TranscribeOptions
+}
+
+func (r *Recorder) add(o TranscribeOptions) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	o.Hints = append([]string(nil), o.Hints...)
+	r.calls = append(r.calls, o)
+}
+
+// All returns a copy of the recorded options, oldest first.
+func (r *Recorder) All() []TranscribeOptions {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]TranscribeOptions(nil), r.calls...)
+}
+
+// Transcribe returns Words, or two fixed words when Words is nil. It records
+// opts when Calls is set.
+func (f FakeASR) Transcribe(_ context.Context, _ string, opts TranscribeOptions) ([]Word, error) {
+	if f.Calls != nil {
+		f.Calls.add(opts)
+	}
 	if f.Words != nil {
 		return append([]Word(nil), f.Words...), nil
 	}

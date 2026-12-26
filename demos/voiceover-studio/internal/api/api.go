@@ -3,6 +3,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -72,7 +73,7 @@ type Server struct {
 	renderSlot     chan struct{}
 	renderTimeout  time.Duration
 
-	glossary func(pid, old, new string) // nil: no glossary yet; set by a test to see the calls
+	glossary func(pid, old, new string) // nil: store the pair; set by a test to see the calls instead
 }
 
 // New builds a Server from an FS that holds templates/ and static/. It makes
@@ -121,6 +122,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /projects", s.createProject)
 	mux.HandleFunc("GET /projects/{id}", s.project)
 	mux.HandleFunc("POST /projects/{id}/script", s.saveScript)
+	mux.HandleFunc("POST /projects/{id}/glossary/remove", s.removeGlossary)
 	mux.HandleFunc("GET /projects/{id}/polish/status", s.polishStatus)
 	mux.HandleFunc("POST /projects/{id}/polish", s.polish)
 	mux.HandleFunc("POST /projects/{id}/polish/accept", s.polishAccept)
@@ -270,6 +272,31 @@ func (s *Server) saveScript(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprint(w, "已保存")
+}
+
+// removeGlossary removes one pair from the glossary of a project. It answers
+// 200 with the list after the removal. A pair that is not in the list is no
+// error: the list stays as it is.
+func (s *Server) removeGlossary(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Old string `json:"old"`
+		New string `json:"new"`
+	}
+	if !decodeReview(w, r, &req) {
+		return
+	}
+	p, err := s.store.RemoveGlossary(r.PathValue("id"), req.Old, req.New)
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		log.Printf("remove glossary: %v", err)
+		http.Error(w, "保存失败", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string][]store.GlossaryPair{"glossary": p.Glossary})
 }
 
 // redirectUnlessHTMX answers a plain form post (no HX-Request header) with a

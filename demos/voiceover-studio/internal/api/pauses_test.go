@@ -479,7 +479,7 @@ type countingASR struct {
 	err   error
 }
 
-func (c *countingASR) Transcribe(context.Context, string) ([]provider.Word, error) {
+func (c *countingASR) Transcribe(context.Context, string, provider.TranscribeOptions) ([]provider.Word, error) {
 	c.calls.Add(1)
 	return c.words, c.err
 }

@@ -233,6 +233,7 @@ func (s *Server) runDetection(j *job, pid, rid, file string) {
 		skipped = asrNotConfiguredText
 	}
 	var script string
+	var glossary []store.GlossaryPair
 	if withASR {
 		p, err := s.store.Get(pid)
 		if err != nil {
@@ -240,8 +241,11 @@ func (s *Server) runDetection(j *job, pid, rid, file string) {
 			log.Printf("read project %s: %v", pid, err)
 			withASR = false
 			skipped = asrNoProjectText
-		} else if strings.TrimSpace(p.Script) != "" {
-			script = p.Script
+		} else {
+			if strings.TrimSpace(p.Script) != "" {
+				script = p.Script
+			}
+			glossary = p.Glossary
 		}
 	}
 	// The pause stage fills the first half of the bar when the ASR stage follows.
@@ -264,7 +268,7 @@ func (s *Server) runDetection(j *job, pid, rid, file string) {
 	var words []provider.Word
 	if withASR {
 		j.update(func(st *jobState) { st.Progress = 0.5 })
-		merged, w, err := s.alignSpeech(ctx, file, script, e)
+		merged, w, err := s.alignSpeech(ctx, file, script, glossary, e)
 		if err != nil {
 			log.Printf("speech recognition %s/%s: %v", pid, rid, err)
 			asrError = asrFailedText
@@ -273,7 +277,8 @@ func (s *Server) runDetection(j *job, pid, rid, file string) {
 			}
 		} else {
 			e = merged
-			words = w
+			// Only the transcript gets the glossary. The EDL came from the raw words.
+			words = applyGlossary(w, glossary)
 		}
 	}
 	b, err := json.MarshalIndent(e, "", "  ")
@@ -298,9 +303,10 @@ func (s *Server) runDetection(j *job, pid, rid, file string) {
 
 // alignSpeech transcribes the master file, compares the words with the script
 // and merges the resulting segments and missing lines into base.
-// It also returns the recognized words.
-func (s *Server) alignSpeech(ctx context.Context, file, script string, base edl.EDL) (edl.EDL, []provider.Word, error) {
-	words, err := s.asrP.Transcribe(ctx, file)
+// It also returns the recognized words. The new texts of the glossary go to the
+// recognizer as hints. The glossary does not change the words that it returns.
+func (s *Server) alignSpeech(ctx context.Context, file, script string, glossary []store.GlossaryPair, base edl.EDL) (edl.EDL, []provider.Word, error) {
+	words, err := s.asrP.Transcribe(ctx, file, provider.TranscribeOptions{Hints: glossaryHints(glossary)})
 	if err != nil {
 		return edl.EDL{}, nil, err
 	}

@@ -136,6 +136,7 @@
   <script src="/static/review.js" defer></script>
   <script src="/static/preview.js" defer></script>
   <script src="/static/transcript.js" defer></script>
+  <script src="/static/glossary.js" defer></script>
 </head>
 <body>
   <main class="wide" data-crossfade-ms="{{.CrossfadeMS}}">
@@ -178,6 +179,21 @@
       {{end}}
       <h3>录音列表</h3>
       {{template "recordings" .P}}
+    </section>
+
+    <section class="step glossary" data-remove="/projects/{{.P.ID}}/glossary/remove">
+      <h2 class="step-heading">词表</h2>
+      <p class="muted">用“全部替换”改过的文字会记在这里。新的识别会套用这些替换,并把新文字交给识别器。</p>
+      <p class="glossary-empty muted"{{if .P.Glossary}} hidden{{end}}>还没有替换记录。</p>
+      <ul class="glossary-list" aria-label="词表">
+        {{range .P.Glossary}}
+        <li class="glossary-item" data-old="{{.Old}}" data-new="{{.New}}">
+          <span class="glossary-pair"><span class="glossary-old">{{.Old}}</span><span class="glossary-arrow" aria-hidden="true">&rarr;</span><span class="glossary-new">{{.New}}</span></span>
+          <button type="button" class="glossary-remove btn-secondary">删除</button>
+        </li>
+        {{end}}
+      </ul>
+      <p class="glossary-status error" role="alert" hidden></p>
     </section>
   </main>
 </body>

@@ -42,7 +42,7 @@ func TestWhisperIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	words, err := p.Transcribe(ctx, sample)
+	words, err := p.Transcribe(ctx, sample, TranscribeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

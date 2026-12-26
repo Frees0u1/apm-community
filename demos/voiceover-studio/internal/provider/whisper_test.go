@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // AC-1: stored whisper.cpp output becomes timed words.
@@ -231,7 +232,7 @@ func TestFFmpegArgs(t *testing.T) {
 
 func TestWhisperArgs(t *testing.T) {
 	w := &whisperCPP{model: "m.bin", language: "zh", prompt: "Grab; rm -rf"}
-	args := w.whisperArgs("in.wav", "/tmp/x/out")
+	args := w.whisperArgs("in.wav", "/tmp/x/out", nil)
 	if !reflect.DeepEqual(args[:4], []string{"-m", "m.bin", "-f", "in.wav"}) {
 		t.Errorf("args = %v", args)
 	}
@@ -244,9 +245,106 @@ func TestWhisperArgs(t *testing.T) {
 		t.Errorf("args = %v", args)
 	}
 	w.prompt = ""
-	for _, a := range w.whisperArgs("in.wav", "o") {
+	for _, a := range w.whisperArgs("in.wav", "o", nil) {
 		if a == "--prompt" {
 			t.Error("empty prompt must add no option")
+		}
+	}
+	// Only blank hints: still no option.
+	for _, a := range w.whisperArgs("in.wav", "o", []string{"", "  "}) {
+		if a == "--prompt" {
+			t.Error("blank hints must add no option")
+		}
+	}
+}
+
+// promptOf returns the value after --prompt, or "" when there is none.
+func promptOf(args []string) string {
+	for i, a := range args {
+		if a == "--prompt" && i+1 < len(args) {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+// AC-5: asr.prompt first, then the hints, without repeats or empty texts.
+func TestWhisperArgsHints(t *testing.T) {
+	w := &whisperCPP{model: "m.bin", language: "zh", prompt: "以下是普通话。"}
+	got := promptOf(w.whisperArgs("in.wav", "o", []string{"Grab", "", "Grab", " 抓取 "}))
+	want := "以下是普通话。，Grab，抓取"
+	if got != want {
+		t.Errorf("prompt = %q, want %q", got, want)
+	}
+	// With no asr.prompt, the hints start the prompt with no separator.
+	w.prompt = ""
+	if got := promptOf(w.whisperArgs("in.wav", "o", []string{"a", "b"})); got != "a，b" {
+		t.Errorf("prompt = %q", got)
+	}
+}
+
+// AC-5: the cut-off. The prompt stops before the first hint that does not fit.
+func TestWhisperPromptBudget(t *testing.T) {
+	base := strings.Repeat("字", 20) // 60 bytes
+	h1, h2, h3 := strings.Repeat("词", 20), strings.Repeat("乙", 20), strings.Repeat("丙", 20)
+	// Each hint takes 60 bytes and a 3-byte separator: 60 + 63 + 63 = 186, then
+	// + 63 = 249 > 224, so h3 is out. A later short hint is out too: the
+	// cut-off is a stop, not a skip.
+	got := buildPrompt(base, []string{h1, h2, h3, "短"})
+	want := base + promptSeparator + h1 + promptSeparator + h2
+	if got != want {
+		t.Errorf("prompt = %q, want %q", got, want)
+	}
+	// A hint that fits exactly is kept.
+	exact := strings.Repeat("x", maxPromptBytes-len(base)-len(promptSeparator))
+	if got := buildPrompt(base, []string{exact}); len(got) != maxPromptBytes {
+		t.Errorf("exact hint: %d bytes", len(got))
+	}
+	// With no asr.prompt, there is no separator in the budget.
+	if got := buildPrompt("", []string{strings.Repeat("y", maxPromptBytes)}); len(got) != maxPromptBytes {
+		t.Errorf("no base: %d bytes", len(got))
+	}
+}
+
+// The budget counts bytes, not runes: the tokenizer can need one token for each
+// byte of a rare character, so a rune count gives no bound on the tokens.
+func TestWhisperPromptBudgetCountsBytes(t *testing.T) {
+	base := "以下是普通话。"
+	rare := strings.Repeat("\U00020000", 40) // CJK Extension B: 40 runes, 160 bytes
+	emoji := strings.Repeat("😀", 20)         // 20 runes, 80 bytes
+	for _, tc := range []struct {
+		name  string
+		hints []string
+		kept  int // hints that fit
+	}{
+		{"rare characters fit", []string{rare}, 1},
+		{"rare characters over the budget", []string{rare, rare + "a"}, 1},
+		{"emoji over the budget", []string{rare, emoji}, 1},
+		{"emoji fit", []string{emoji, emoji + "a"}, 2},
+	} {
+		got := buildPrompt(base, tc.hints)
+		if len(got) > maxPromptBytes {
+			t.Errorf("%s: %d bytes, over %d", tc.name, len(got), maxPromptBytes)
+		}
+		if !strings.HasPrefix(got, base) {
+			t.Errorf("%s: asr.prompt is not first and whole", tc.name)
+		}
+		if n := strings.Count(got, promptSeparator); n != tc.kept {
+			t.Errorf("%s: %d hints kept, want %d", tc.name, n, tc.kept)
+		}
+	}
+	// The same hints pass a rune count of 100 but not the byte budget.
+	if runes := utf8.RuneCountInString(base + promptSeparator + rare + promptSeparator + rare); runes > 100 {
+		t.Fatalf("test setup: %d runes", runes)
+	}
+}
+
+// AC-5: asr.prompt alone fills (or passes) the budget: no hint, no cut.
+func TestWhisperPromptKeepsBase(t *testing.T) {
+	for _, n := range []int{maxPromptBytes, maxPromptBytes + 50} {
+		base := strings.Repeat("b", n)
+		if got := buildPrompt(base, []string{"a", "b"}); got != base {
+			t.Errorf("base of %d bytes changed: %d bytes", n, len(got))
 		}
 	}
 }
@@ -285,7 +383,7 @@ func TestTranscribeRunsBothToolsAndCleansUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	words, err := p.Transcribe(context.Background(), "master.wav")
+	words, err := p.Transcribe(context.Background(), "master.wav", TranscribeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +409,7 @@ func TestTranscribeFailureCleansUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = p.Transcribe(context.Background(), "master.wav")
+	_, err = p.Transcribe(context.Background(), "master.wav", TranscribeOptions{})
 	if err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("err = %v", err)
 	}
@@ -326,14 +424,14 @@ func TestTranscribeFailureCleansUp(t *testing.T) {
 func TestTranscribeMissingOutput(t *testing.T) {
 	ffmpeg, whisper, _ := stubTools(t, "exit 0\n")
 	p, _ := NewASR(ASROptions{Name: NameWhisperCPP, Binary: whisper, Model: "m.bin", FFmpeg: ffmpeg})
-	if _, err := p.Transcribe(context.Background(), "master.wav"); err == nil {
+	if _, err := p.Transcribe(context.Background(), "master.wav", TranscribeOptions{}); err == nil {
 		t.Fatal("want error when whisper.cpp writes no file")
 	}
 }
 
 func TestTranscribeMissingBinary(t *testing.T) {
 	p, _ := NewASR(ASROptions{Name: NameWhisperCPP, Binary: "/nonexistent/whisper", Model: "m.bin", FFmpeg: "/nonexistent/ffmpeg"})
-	if _, err := p.Transcribe(context.Background(), "master.wav"); err == nil {
+	if _, err := p.Transcribe(context.Background(), "master.wav", TranscribeOptions{}); err == nil {
 		t.Fatal("want error")
 	}
 }
