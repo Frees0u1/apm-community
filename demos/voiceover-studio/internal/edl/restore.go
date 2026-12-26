@@ -9,8 +9,9 @@ import "sort"
 // keep all their fields, including the decision. Restore drops an outside
 // shorten part whose length is at or below Keep. The part inside the range
 // stays in the EDL with the decision rejected, so the render does not apply it.
-// The inside part of a shorten segment becomes a cut with Keep 0, so Validate
-// passes.
+// The inside part of a shorten segment stays a shorten part with the same Keep,
+// so a later accept takes out the middle only. When the inside part is not longer
+// than Keep, it becomes a cut with Keep 0, so Validate passes.
 //
 // Segments that only touch the range do not change. A range with no overlap
 // gives the same segments. The segments of the result are in order of Start,
@@ -38,7 +39,10 @@ func Restore(e EDL, start, end float64) EDL {
 			in.End = end
 		}
 		in.Decision = DecisionRejected
-		if in.Action == ActionShorten {
+		// A shorten part that is still longer than Keep stays a shorten part, so
+		// accepting it again takes out the middle only. Validate needs Keep below
+		// the length, so a shorter part becomes a cut.
+		if in.Action == ActionShorten && !(in.Keep < in.End-in.Start) {
 			in.Action = ActionCut
 			in.Keep = 0
 		}

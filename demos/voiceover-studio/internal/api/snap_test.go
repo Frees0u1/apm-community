@@ -75,7 +75,7 @@ func (c *countingReader) ReadAt(p []byte, off int64) (int, error) {
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-6 }
 
-func snapOf(t *testing.T, wav []byte, edge, windowMS, lo, hi float64) float64 {
+func snapOf(t *testing.T, wav []byte, edge float64, windowMS int, lo, hi float64) float64 {
 	t.Helper()
 	r := bytes.NewReader(wav)
 	w, err := readWavLayout(r, int64(len(wav)))
@@ -142,6 +142,64 @@ func TestSnapEdgeWindowLimit(t *testing.T) {
 	if got := snapOf(t, wav, 5.0, 0, 0, 10); got != 5.0 {
 		t.Errorf("window 0: snapped = %v, want 5", got)
 	}
+}
+
+// The window is whole frames counted with integers. A float division gives
+// 28.999999999999996 for 290 ms and loses the last frame.
+func TestSnapEdgeWindowEndFrame(t *testing.T) {
+	for _, ms := range []int{290, 470, 120, 500} {
+		s := loud(10)
+		at := 5.0 + float64(ms)/1000
+		level(s, at-0.005, at+0.005, 0) // the frame at the end of the window
+		got := snapOf(t, wavFile(testRate, s, false), 5.0, ms, 0, 10)
+		if !near(got, at) {
+			t.Errorf("window %d: snapped = %v, want %v", ms, got, at)
+		}
+		// Not for a window that is one frame smaller.
+		if got := snapOf(t, wavFile(testRate, s, false), 5.0, ms-10, 0, 10); got != 5.0 {
+			t.Errorf("window %d: snapped = %v, want 5", ms-10, got)
+		}
+	}
+}
+
+// A restore with snap moves its edges outward only, so restoring the exact span
+// of a cut leaves no applied piece of that cut.
+func TestRestoreSnapOnlyWidens(t *testing.T) {
+	e, _, pid, rid := renderEnv(t)
+	d := fakeEDL()
+	d.Segments = append(d.Segments, edl.Segment{Start: 5, End: 5.4, Action: edl.ActionCut, Reason: edl.ReasonFiller, Confidence: 1})
+	d.Segments[1], d.Segments[2] = d.Segments[2], d.Segments[1] // keep the order of Start
+	saveEDL(t, e, pid, rid, d)
+	s := loud(10)
+	level(s, 5.055, 5.065, 0) // quiet frame inside the range, near the start
+	level(s, 5.335, 5.345, 0) // quiet frame inside the range, near the end
+	writeMaster(t, e, pid, rid, wavFile(testRate, s, false))
+
+	got := replyEDL(t, e.reviewPost(pid, rid, "restore", `{"start":5,"end":5.4,"snap":true}`))
+	if rem := got.Removed(); len(rem) != 1 || rem[0].Start != 2.25 {
+		t.Errorf("removed = %v, want only the pause", rem)
+	}
+	for _, sg := range got.Segments {
+		if sg.Reason == edl.ReasonFiller && (sg.Start != 5 || sg.End != 5.4 || sg.Decision != edl.DecisionRejected) {
+			t.Errorf("filler segment = %+v", sg)
+		}
+	}
+
+	// A quiet frame outside the range widens it: a neighbouring cut that the
+	// widened range reaches is restored too.
+	d.Segments = append(d.Segments, edl.Segment{Start: 4.9, End: 4.99, Action: edl.ActionCut, Reason: edl.ReasonManual, Confidence: 1})
+	d.Segments[1], d.Segments[2], d.Segments[3] = d.Segments[3], d.Segments[1], d.Segments[2]
+	saveEDL(t, e, pid, rid, d)
+	s = loud(10)
+	level(s, 4.955, 4.965, 0) // 4.96, outside the range, before the start
+	writeMaster(t, e, pid, rid, wavFile(testRate, s, false))
+	got = replyEDL(t, e.reviewPost(pid, rid, "restore", `{"start":5,"end":5.4,"snap":true}`))
+	for _, sg := range got.Segments {
+		if sg.Reason == edl.ReasonManual && sg.Start == 4.96 && sg.Decision == edl.DecisionRejected {
+			return
+		}
+	}
+	t.Errorf("the widened range did not reach the cut at 4.9 to 4.99: %+v", got.Segments)
 }
 
 // AC-4: an edge stays between the bounds of the neighbouring transcript units.

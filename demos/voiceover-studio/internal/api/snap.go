@@ -96,10 +96,10 @@ func edgeBounds(edge, source float64, units []provider.Word) (lo, hi float64) {
 // windowMS, inside [lo, hi]. The candidates are 10 ms apart, counted from the
 // edge. It reads only the part of the file that holds the candidates. On a tie
 // it keeps the candidate nearest the edge.
-func snapEdge(f io.ReaderAt, w wavData, edge, windowMS, lo, hi float64) (float64, error) {
+func snapEdge(f io.ReaderAt, w wavData, edge float64, windowMS int, lo, hi float64) (float64, error) {
 	const rate = pipeline.MasterRate
 	frame := 1.0 / 100
-	maxK := int(math.Floor(windowMS / 1000 / frame))
+	maxK := windowMS / 10 // whole frames; integer math has no rounding error
 	// Candidate k sits at edge + k*frame. Keep those inside [lo, hi].
 	minK, topK := -maxK, maxK
 	for minK <= topK && edge+float64(minK)*frame < lo {
@@ -168,8 +168,10 @@ func snapEdge(f io.ReaderAt, w wavData, edge, windowMS, lo, hi float64) (float64
 }
 
 // snapRange snaps both edges of [start, end] in the master file. When the
-// snapped edges give start >= end, it returns the original edges.
-func (s *Server) snapRange(pid, rid, master string, start, end, source float64) (float64, float64, error) {
+// snapped edges give start >= end, it returns the original edges. With outward
+// true, start moves only earlier and end only later, so the range never gets
+// smaller. A restore uses this, so it cannot leave a sliver of an old cut.
+func (s *Server) snapRange(pid, rid, master string, start, end, source float64, outward bool) (float64, float64, error) {
 	if s.snapWindowMS <= 0 {
 		return start, end, nil
 	}
@@ -187,13 +189,19 @@ func (s *Server) snapRange(pid, rid, master string, start, end, source float64) 
 		return 0, 0, err
 	}
 	units := s.transcriptUnits(pid, rid)
-	win := float64(s.snapWindowMS)
+	win := s.snapWindowMS
 	lo, hi := edgeBounds(start, source, units)
+	if outward {
+		hi = math.Min(hi, start)
+	}
 	ns, err := snapEdge(f, w, start, win, lo, hi)
 	if err != nil {
 		return 0, 0, err
 	}
 	lo, hi = edgeBounds(end, source, units)
+	if outward {
+		lo = math.Max(lo, end)
+	}
 	ne, err := snapEdge(f, w, end, win, lo, hi)
 	if err != nil {
 		return 0, 0, err

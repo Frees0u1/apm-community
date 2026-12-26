@@ -18,7 +18,7 @@ func TestRestoreRoute(t *testing.T) {
 	got := replyEDL(t, e.reviewPost(pid, rid, "restore", `{"start":3,"end":5}`))
 	want := []edl.Segment{
 		{Start: 2, End: 3, Action: edl.ActionShorten, Keep: 0.5, Reason: edl.ReasonPause, Confidence: 1},
-		{Start: 3, End: 4, Action: edl.ActionCut, Reason: edl.ReasonPause, Confidence: 1, Decision: edl.DecisionRejected},
+		{Start: 3, End: 4, Action: edl.ActionShorten, Keep: 0.5, Reason: edl.ReasonPause, Confidence: 1, Decision: edl.DecisionRejected},
 		{Start: 6, End: 6.2, Action: edl.ActionCut, Reason: edl.ReasonFillerCandidate, Confidence: 0.3, Suggestion: true},
 	}
 	if !reflect.DeepEqual(got.Segments, want) {
