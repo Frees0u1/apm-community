@@ -637,6 +637,24 @@ func TestDetectionASRNotConfigured(t *testing.T) {
 	}
 }
 
+// AC-2: when the project cannot be read, the speech stage does not run and the
+// summary gives the reason.
+func TestDetectionProjectUnreadable(t *testing.T) {
+	e := newEnv(t)
+	pid, rid := e.recording(t)
+	if err := os.WriteFile(filepath.Join(e.data, "projects", pid, "project.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	asr := &countingASR{words: zhUnits()}
+	sum, _ := e.runPauses(t, pid, rid, provider.NameFake, asr)
+	if n := asr.calls.Load(); n != 0 {
+		t.Errorf("asr calls = %d", n)
+	}
+	if sum.ASRSkipped != asrNoProjectText {
+		t.Errorf("asr_skipped = %q, want %q", sum.ASRSkipped, asrNoProjectText)
+	}
+}
+
 // zhUnits are per-character Chinese units, as the whisper provider returns them.
 func zhUnits() []provider.Word {
 	w := func(text string, start, end float64) provider.Word {

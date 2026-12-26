@@ -206,7 +206,7 @@ Then select **Find pauses**. The job runs in two stages. The first half of the p
 
 The temporary files are in a temporary folder. The server removes the folder when the stage ends. Both programs run without a shell and without stdin.
 
-The job does not run the speech stage when `asr.provider` is `none` or when no provider is configured. In that case the summary has an `asr_skipped` text that gives the reason, and the page shows it. If the speech stage fails, the job keeps the pause result and the summary has an `asr_error` text. The details go to the server log only.
+The job does not run the speech stage when `asr.provider` is `none` or when no provider is configured. The job also skips it when it cannot read the project. In each case the summary has an `asr_skipped` text that gives the reason, and the page shows it. If the speech stage fails, the job keeps the pause result and the summary has an `asr_error` text. The details go to the server log only.
 
 The summary also gives `by_reason` (the number of segments for each reason) and `missing_lines`. The page shows both, and `asr_skipped` and `asr_error`.
 

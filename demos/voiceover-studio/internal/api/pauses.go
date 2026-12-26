@@ -89,6 +89,7 @@ const (
 const (
 	asrOffText           = "speech recognition is off (asr.provider is none)"
 	asrNotConfiguredText = "speech recognition is not configured"
+	asrNoProjectText     = "speech recognition did not run: the project could not be read"
 )
 
 type jobState struct {
@@ -238,6 +239,7 @@ func (s *Server) runDetection(j *job, pid, rid, file string) {
 			// Without the project, the job cannot tell a script from none.
 			log.Printf("read project %s: %v", pid, err)
 			withASR = false
+			skipped = asrNoProjectText
 		} else if strings.TrimSpace(p.Script) != "" {
 			script = p.Script
 		}
