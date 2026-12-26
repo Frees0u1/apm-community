@@ -596,6 +596,12 @@ func TestRenderHintHiddenByDefault(t *testing.T) {
 	pid := e.newProject(t, "A")
 	rec := e.do(uploadReq("/projects/"+pid+"/recordings", "audio/webm", []byte("data")))
 	body := rec.Body.String()
+	// Attributes keep a space between them, so the markup stays valid HTML.
+	for _, want := range []string{`class="pauses" data-start=`, `class="review" data-audio=`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("fragment misses %q", want)
+		}
+	}
 	i := strings.Index(body, `class="render-hint`)
 	if i < 0 {
 		t.Fatalf("fragment lacks the render hint: %s", body)

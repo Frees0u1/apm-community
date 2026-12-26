@@ -5,7 +5,7 @@
       <span class="muted">{{.Created.Format "2006-01-02 15:04:05"}} UTC</span>
       <audio controls preload="none" src="/projects/{{$.ID}}/recordings/{{.ID}}/master.wav"></audio>
     </div>
-    <div class="pauses"data-start="/projects/{{$.ID}}/recordings/{{.ID}}/pauses" data-events="/projects/{{$.ID}}/recordings/{{.ID}}/pauses/events">
+    <div class="pauses" data-start="/projects/{{$.ID}}/recordings/{{.ID}}/pauses" data-events="/projects/{{$.ID}}/recordings/{{.ID}}/pauses/events">
       <h4 class="step-title"><span class="step-num">3</span>检测</h4>
       <div class="row">
         <button type="button" class="pauses-btn btn-primary">查找停顿</button>
@@ -14,7 +14,7 @@
       </div>
       <div class="pauses-result" hidden></div>
     </div>
-    <div class="review"data-audio="/projects/{{$.ID}}/recordings/{{.ID}}/master.wav" data-edl="/projects/{{$.ID}}/recordings/{{.ID}}/edl.json" data-decision="/projects/{{$.ID}}/recordings/{{.ID}}/edl/decision" data-cut="/projects/{{$.ID}}/recordings/{{.ID}}/edl/cut">
+    <div class="review" data-audio="/projects/{{$.ID}}/recordings/{{.ID}}/master.wav" data-edl="/projects/{{$.ID}}/recordings/{{.ID}}/edl.json" data-decision="/projects/{{$.ID}}/recordings/{{.ID}}/edl/decision" data-cut="/projects/{{$.ID}}/recordings/{{.ID}}/edl/cut">
       <h4 class="step-title"><span class="step-num">4</span>审阅</h4>
       <div class="row">
         <button type="button" class="review-open btn-primary">审阅</button>
