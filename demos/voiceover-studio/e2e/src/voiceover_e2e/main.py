@@ -363,7 +363,11 @@ def main(argv: list[str] | None = None) -> int:
     out = (args.out or module_dir() / "e2e-out").resolve()
     out.mkdir(parents=True, exist_ok=True)
     # An old screenshot must never sit next to the summary of a new run.
-    for old in (*out.glob("*.png"), out / "summary.md"):
+    # Delete only the names that this tool writes: --out can hold other files.
+    old_files = [out / "summary.md"]
+    for name in ("project", "review", "render"):
+        old_files += [out / f"{name}-{width}.png" for width in (WIDE, NARROW)]
+    for old in old_files:
         old.unlink(missing_ok=True)
     # Ctrl-C, TERM and HUP (a closed terminal) all unwind through the finally blocks below.
     signal.signal(signal.SIGTERM, _term)
