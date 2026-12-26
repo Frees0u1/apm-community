@@ -234,34 +234,7 @@ class Check:
                     f"the click on unit {index} did not move the preview to {want} s "
                     f"(at {p.evaluate(POS_JS)} s)"
                 ) from e
-        # A cut over the first word strikes it through, and the second word stays.
-        resp = self.context.request.post(
-            self.base + root.get_attribute("data-cut"), data={"start": 0.0, "end": 0.5}
-        )
-        if resp.status != 200:
-            raise StepError(f"the cut over the first word answered {resp.status}")
-        root.locator(".review-open").click()
-        # Expected marks come from the stored EDL with the rule of edl.Removed: a unit
-        # is cut when its midpoint is inside an applied cut. The fake ASR gives
-        # hello 0.0-0.5 and world 0.6-1.0.
-        edl = self.context.request.get(self.base + root.get_attribute("data-edl")).json()
-        applied = [
-            s
-            for s in edl["segments"]
-            if s.get("decision") != "rejected" and (s.get("decision") or not s.get("suggestion"))
-        ]
-        cuts = [
-            (s["start"], s["end"])
-            if s["action"] == "cut"
-            else (s["start"] + s["keep"] / 2, s["end"] - s["keep"] / 2)
-            for s in applied
-        ]
-        for index, mid in ((0, 0.25), (1, 0.8)):
-            want = any(a <= mid < b for a, b in cuts)
-            cls = units.nth(index).get_attribute("class") or ""
-            if ("transcript-cut" in cls) != want:
-                raise StepError(f"unit {index}: cut mark is {'transcript-cut' in cls}, want {want}")
-        expect(units.first).to_have_class(re.compile(r"transcript-cut"))
+        self.transcript_marks(root, units)
         self.shot("transcript", ".transcript")
         # 用作脚本 asks first, because the script is not empty.
         messages: list[str] = []
@@ -279,6 +252,79 @@ class Check:
         got = p.locator("#script").input_value()
         if got != "hello world":
             raise StepError(f"the script did not become the transcript after the reload: {got!r}")
+
+    def transcript_marks(self, root, units) -> None:
+        """The cut marks follow the EDL when the EDL changes.
+
+        The expected marks come from the stored EDL with the rule of edl.Removed: a unit
+        is cut when its midpoint is inside an applied cut. The fake ASR gives hello
+        0.0-0.5 and world 0.6-1.0. The step makes the first word lose its mark (it
+        rejects each segment that covers it), then gain it again (a manual cut), and
+        waits on the class of that word after each change. A panel that never redraws
+        its marks fails here.
+        """
+        mark = re.compile(r"transcript-cut")
+        mids = (0.25, 0.8)
+
+        def segments() -> list[dict]:
+            url = self.base + root.get_attribute("data-edl")
+            return self.context.request.get(url).json()["segments"]
+
+        def applied_cut(s: dict) -> tuple[float, float] | None:
+            if s.get("decision") == "rejected" or (not s.get("decision") and s.get("suggestion")):
+                return None
+            if s["action"] == "cut":
+                return s["start"], s["end"]
+            return s["start"] + s["keep"] / 2, s["end"] - s["keep"] / 2
+
+        def covering(mid: float) -> list[tuple[int, dict]]:
+            found = []
+            for i, s in enumerate(segments()):
+                iv = applied_cut(s)
+                if iv and iv[0] <= mid < iv[1]:
+                    found.append((i, s))
+            return found
+
+        def expected() -> list[bool]:
+            return [bool(covering(m)) for m in mids]
+
+        def reload_panel() -> None:
+            root.locator(".review-open").click()
+
+        def post(url_attr: str, data: dict, what: str) -> None:
+            resp = self.context.request.post(self.base + root.get_attribute(url_attr), data=data)
+            if resp.status != 200:
+                raise StepError(f"{what} answered {resp.status}")
+
+        # Start: the marks equal the stored EDL.
+        want = expected()
+        for unit, w in zip((units.nth(0), units.nth(1)), want, strict=True):
+            (expect(unit).to_have_class if w else expect(unit).not_to_have_class)(mark)
+        # Reject each applied segment that covers the first word. Indexes change after
+        # each change, so read the EDL again each time.
+        for _ in range(10):
+            hit = covering(mids[0])
+            if not hit:
+                break
+            i, s = hit[0]
+            post(
+                "data-decision",
+                {"index": i, "start": s["start"], "end": s["end"], "decision": "rejected"},
+                "the reject over the first word",
+            )
+        if covering(mids[0]):
+            raise StepError("the first word is still inside an applied cut after the rejects")
+        reload_panel()
+        expect(units.nth(0)).not_to_have_class(mark)
+        # Cut over the first word only. The mark comes back.
+        post("data-cut", {"start": 0.1, "end": 0.4}, "the cut over the first word")
+        want = expected()
+        if not want[0]:
+            raise StepError("the stored EDL does not cut the first word after the manual cut")
+        reload_panel()
+        expect(units.nth(0)).to_have_class(mark)
+        for unit, w in zip((units.nth(0), units.nth(1)), expected(), strict=True):
+            (expect(unit).to_have_class if w else expect(unit).not_to_have_class)(mark)
 
     def review(self) -> None:
         p = self.page
