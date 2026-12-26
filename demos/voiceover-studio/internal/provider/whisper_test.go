@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -124,6 +125,57 @@ func TestParseWhisperJSONTextBytes(t *testing.T) {
 	}
 	if _, err := parseWhisperJSON([]byte(`{"transcription":[{"offsets":{"from":0,"to":1},"text":"a\q"}]}`)); err == nil {
 		t.Error("want error for a bad escape")
+	}
+}
+
+// segJSON builds a whisper.cpp JSON file. Each segment is 100 ms long and starts
+// where the one before it ended. The texts may hold raw (invalid) UTF-8 bytes.
+func segJSON(texts ...string) []byte {
+	var sb strings.Builder
+	sb.WriteString(`{"transcription":[`)
+	for i, text := range texts {
+		if i > 0 {
+			sb.WriteString(",")
+		}
+		fmt.Fprintf(&sb, `{"offsets":{"from":%d,"to":%d},"text":"%s"}`, i*100, (i+1)*100, text)
+	}
+	sb.WriteString(`]}`)
+	return []byte(sb.String())
+}
+
+// Reviewer findings: markers split over tokens, Latin words and digits inside
+// Chinese text, and split punctuation.
+func TestParseWhisperJSONJoining(t *testing.T) {
+	tests := []struct {
+		name  string
+		texts []string
+		want  []Word
+	}{
+		{"split marker", []string{" [", "BL", "ANK", "_", "AUD", "IO", "]", " ok"}, []Word{{"ok", 0.7, 0.8}}},
+		{"split paren marker", []string{" (", "music", ")", " ok"}, []Word{{"ok", 0.3, 0.4}}},
+		{"marker with a space", []string{" (", "soft", " music", ")", " ok"}, []Word{{"ok", 0.4, 0.5}}},
+		{"split CJK marker", []string{" [", "音", "乐", "]", "你"}, []Word{{"你", 0.4, 0.5}}},
+		{"unclosed bracket is text", []string{" (", "see", " you"}, []Word{{"(see", 0, 0.2}, {"you", 0.2, 0.3}}},
+		{"Latin word in Chinese", []string{"用", "Python", "写"}, []Word{{"用", 0, 0.1}, {"Python", 0.1, 0.2}, {"写", 0.2, 0.3}}},
+		{"digits in Chinese", []string{"在", "2024", "年"}, []Word{{"在", 0, 0.1}, {"2024", 0.1, 0.2}, {"年", 0.2, 0.3}}},
+		{"digit pieces stay joined", []string{" 20", "24"}, []Word{{"2024", 0, 0.2}}},
+		// ’ is E2 80 99. The result must not depend on where whisper splits it.
+		{"split apostrophe", []string{" don", "\xe2\x80", "\x99", "t"}, []Word{{"don’t", 0, 0.4}}},
+		{"whole apostrophe", []string{" don", "’", "t"}, []Word{{"don’t", 0, 0.3}}},
+		// 、 is E3 80 81.
+		{"split CJK comma", []string{"好", "\xe3", "\x80\x81", "吧"}, []Word{{"好、", 0, 0.3}, {"吧", 0.3, 0.4}}},
+		{"whole CJK comma", []string{"好", "、", "吧"}, []Word{{"好、", 0, 0.2}, {"吧", 0.2, 0.3}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := parseWhisperJSON(segJSON(tc.texts...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("got %v\nwant %v", got, tc.want)
+			}
+		})
 	}
 }
 

@@ -14,6 +14,12 @@
     {"offsets": {"from": 1300, "to": 1500}, "text": ","},
     {"offsets": {"from": 1500, "to": 1700}, "text": " dem"},
     {"offsets": {"from": 1700, "to": 1900}, "text": "o"},
-    {"offsets": {"from": 1900, "to": 2000}, "text": " (music)"}
+    {"offsets": {"from": 1900, "to": 2000}, "text": " ["},
+    {"offsets": {"from": 2000, "to": 2100}, "text": "BL"},
+    {"offsets": {"from": 2100, "to": 2200}, "text": "ANK"},
+    {"offsets": {"from": 2200, "to": 2300}, "text": "_"},
+    {"offsets": {"from": 2300, "to": 2400}, "text": "AUD"},
+    {"offsets": {"from": 2400, "to": 2500}, "text": "IO"},
+    {"offsets": {"from": 2500, "to": 2600}, "text": "]"}
   ]
 }
