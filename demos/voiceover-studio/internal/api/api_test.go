@@ -57,6 +57,7 @@ func newEnvLLM(t *testing.T, llmName string, llm provider.LLM) *env {
 		t.Fatal(err)
 	}
 	s.convert = fakeConvert
+	s.previewer = nil // a test that needs a preview sets its own previewer
 	// A background job writes into the data folder. Wait for the jobs before
 	// the folder goes away.
 	t.Cleanup(func() {

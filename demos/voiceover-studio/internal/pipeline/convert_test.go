@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -137,6 +138,55 @@ func TestToMasterBadInput(t *testing.T) {
 	ffmpeg, _ := tools(t)
 	dir := t.TempDir()
 	if err := ToMaster(context.Background(), ffmpeg, filepath.Join(dir, "missing.webm"), filepath.Join(dir, "m.wav")); err == nil {
+		t.Fatal("want error")
+	}
+}
+
+// pcm decodes a file to raw 16-bit samples with ffmpeg.
+func pcm(t *testing.T, ffmpeg, file string) []byte {
+	t.Helper()
+	out, err := exec.Command(ffmpeg, "-nostdin", "-v", "error", "-i", file, "-f", "s16le", "-").Output()
+	if err != nil {
+		t.Fatalf("decode %s: %v", file, err)
+	}
+	return out
+}
+
+// The preview has the same format and the same samples as the master file.
+func TestToPreviewSampleExact(t *testing.T) {
+	ffmpeg, ffprobe := tools(t)
+	dir := t.TempDir()
+	src := filepath.Join(dir, "in.webm")
+	master := filepath.Join(dir, "master.wav")
+	preview := filepath.Join(dir, "preview.flac")
+	makeSample(t, ffmpeg, src, "libopus")
+	if err := ToMaster(context.Background(), ffmpeg, src, master); err != nil {
+		t.Fatal(err)
+	}
+	if err := ToPreview(context.Background(), ffmpeg, master, preview); err != nil {
+		t.Fatal(err)
+	}
+	want, err := Probe(context.Background(), ffprobe, master)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Probe(context.Background(), ffprobe, preview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SampleRate != want.SampleRate || got.Channels != want.Channels {
+		t.Errorf("preview = %+v, master = %+v", got, want)
+	}
+	a, b := pcm(t, ffmpeg, master), pcm(t, ffmpeg, preview)
+	if len(a) == 0 || !bytes.Equal(a, b) {
+		t.Errorf("samples differ: master %d bytes, preview %d bytes", len(a), len(b))
+	}
+}
+
+func TestToPreviewBadInput(t *testing.T) {
+	ffmpeg, _ := tools(t)
+	dir := t.TempDir()
+	if err := ToPreview(context.Background(), ffmpeg, filepath.Join(dir, "missing.wav"), filepath.Join(dir, "p.flac")); err == nil {
 		t.Fatal("want error")
 	}
 }

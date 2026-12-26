@@ -254,6 +254,9 @@ type Render struct {
 	Created       time.Time `json:"created"`
 }
 
+// PreviewFile is the name of the FLAC copy of the master file of a recording.
+const PreviewFile = "preview.flac"
+
 // Names of the files of a render.
 const (
 	RenderWAV  = "audio.wav"
