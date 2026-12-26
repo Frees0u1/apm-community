@@ -323,6 +323,9 @@ class Check:
             ("render", self.render),
         ):
             self.step(name, fn)
+        # A problem can arrive after the last step ended. One round trip to the page
+        # lets its pending events reach this process.
+        self.step("no page problem at the end", lambda: self.page.evaluate("1"))
 
     def write_summary(self) -> None:
         lines = ["| Step | Result | Reason | Time |", "|---|---|---|---|", *self.rows]
