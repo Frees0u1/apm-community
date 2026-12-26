@@ -18,7 +18,7 @@ func polishEnv(t *testing.T, llm *provider.FakeLLM, script string) (*env, string
 	t.Helper()
 	e := newEnvLLM(t, "fake", llm)
 	id := e.newProject(t, "P")
-	if rec := e.postForm("/projects/"+id+"/script", url.Values{"script": {script}}); rec.Code != http.StatusOK {
+	if rec := e.postHTMX("/projects/"+id+"/script", url.Values{"script": {script}}); rec.Code != http.StatusOK {
 		t.Fatalf("save status = %d", rec.Code)
 	}
 	return e, id
@@ -82,7 +82,7 @@ func TestPolishUnknownProject(t *testing.T) {
 // AC-3
 func TestPolishAccept(t *testing.T) {
 	e, id := polishEnv(t, &provider.FakeLLM{}, "Original text.")
-	rec := e.postForm("/projects/"+id+"/polish/accept", url.Values{"script": {"Polished text."}})
+	rec := e.postHTMX("/projects/"+id+"/polish/accept", url.Values{"script": {"Polished text."}})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 	}
@@ -104,7 +104,7 @@ func TestPolishAccept(t *testing.T) {
 func TestPolishAcceptLargeEncodedScript(t *testing.T) {
 	e, id := polishEnv(t, &provider.FakeLLM{}, "Original text.")
 	big := strings.Repeat("é", maxScript/2)
-	rec := e.postForm("/projects/"+id+"/polish/accept", url.Values{"script": {big}})
+	rec := e.postHTMX("/projects/"+id+"/polish/accept", url.Values{"script": {big}})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
@@ -212,7 +212,7 @@ func TestPolishWithoutServer(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := newEnvLLM(t, name, llm)
 			id := e.newProject(t, "P")
-			e.postForm("/projects/"+id+"/script", url.Values{"script": {"Original text."}})
+			e.postHTMX("/projects/"+id+"/script", url.Values{"script": {"Original text."}})
 
 			if rec := e.get("/projects/" + id); rec.Code != http.StatusOK {
 				t.Fatalf("page status = %d", rec.Code)
@@ -265,7 +265,7 @@ func TestPolishEscapesOutput(t *testing.T) {
 	if !strings.Contains(body, "&lt;script&gt;alert(1)&lt;/script&gt;") {
 		t.Errorf("escaped output missing: %s", body)
 	}
-	acc := e.postForm("/projects/"+id+"/polish/accept", url.Values{"script": {"<script>alert(1)</script>"}})
+	acc := e.postHTMX("/projects/"+id+"/polish/accept",url.Values{"script": {"<script>alert(1)</script>"}})
 	if strings.Contains(acc.Body.String(), "<script>alert") {
 		t.Errorf("accept reply holds raw markup: %s", acc.Body)
 	}

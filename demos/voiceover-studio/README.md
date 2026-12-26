@@ -416,7 +416,7 @@ The page checks the LLM server after it loads. If no server answers, or `llm.pro
 - `internal/edl`: the EDL model, its validation, `Merge` and the time map between the source and the edited result.
 - `internal/align`: the comparison of timed speech-to-text words with the script. It finds readings, filler words, false starts, retakes and missing lines.
 - `prompts`: the embedded prompt files of the LLM tasks.
-- `web`: the embedded templates and static files. `web/static/vendor/wavesurfer` holds wavesurfer.js 7.12.12 and its regions plugin. They are the unchanged upstream builds. The license is BSD-3-Clause (the `LICENSE` file is in the same folder). The `VERSION` file names the version. The page loads no file from a CDN.
+- `web`: the embedded templates and static files. `web/static/vendor/wavesurfer` holds wavesurfer.js 7.12.12 and its regions plugin. They are the unchanged upstream builds. The license is BSD-3-Clause (the `LICENSE` file is in the same folder). The `VERSION` file names the version. `web/static/vendor/htmx` holds htmx 2.0.11, the unchanged upstream build. The license is 0BSD (the `LICENSE` file is in the same folder). The `VERSION` file names the version. The pages load no file from a CDN. Each form that uses htmx also works without JavaScript. A plain form post gets a 303 redirect to the project page. An htmx post gets an HTML fragment.
 
 ## Requirements
 
