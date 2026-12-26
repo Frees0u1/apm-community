@@ -197,7 +197,7 @@ If the server replies with status 409, the panel shows the message from the serv
 The review panel plays the cleaned result at once. It needs no render and makes no request for a change.
 
 1. Select **播放**. The audio is already in memory, because the page loaded and decoded it when you opened the panel. Play, seek, decision and cut make no request.
-2. Select **原声** or **处理后** to switch between the original and the cleaned audio. The play position stays at the same point of the speech. The page maps the position with the same rules as the render. The time at the right end of the control bar, above the seek bar, shows the current time and the total time of the current mode: the source length in 原声 and the cleaned length in 处理后.
+2. Select **原声** or **处理后** to switch between the original and the cleaned audio. The play position stays at the same point of the speech. The page maps the position with the same rules as the render. The time above the seek bar shows the current time and the total time of the current mode: the source length in 原声 and the cleaned length in 处理后.
 3. To move the position, use the seek bar (**播放位置**) or click on the waveform. The seek bar works with the keyboard: use the arrow keys. A click on the waveform at the source time `t` moves the position to `t` in 原声 and to the matching output time in 处理后. A drag on the waveform does not seek. It selects a range for **剪切所选**. A vertical line (the playhead) on the waveform shows the source position in both modes.
 4. Select **试听前后** in a row to hear 2 s before and 2 s after that segment, in the current mode. The window stops at the start and end of the audio.
 5. Accept, reject or cut a segment while the preview plays. The preview starts again from the same point with the new cuts.

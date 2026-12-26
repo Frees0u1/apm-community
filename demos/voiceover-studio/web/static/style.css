@@ -183,10 +183,10 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .preview-modes .preview-mode:last-child { border-radius: 0 6px 6px 0; }
 .preview-mode[aria-pressed="true"] { background: #1d4ed8; border-color: #1d4ed8; color: #fff; font-weight: 600; position: relative; }
 .preview-mode[aria-pressed="true"]:hover:not(:disabled) { background: #1e40af; border-color: #1e40af; }
+.preview-modes .preview-mode:focus-visible { position: relative; z-index: 1; }
 .preview-pos { margin-left: auto; font-variant-numeric: tabular-nums; }
 .preview-seek { order: 1; flex: 1 1 100%; min-width: 8rem; margin: 0; accent-color: #1d4ed8; }
 .preview-note { order: 2; flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
-.preview-note:not(:has(.preview-status:not(:empty))):not(:has(.preview-retry:not([hidden]))) { display: none; }
 .preview-status { font-size: 0.9rem; }
 .preview-status[data-state="error"] { color: #b00020; font-weight: 600; }
 .transcript { margin: 0.75rem 0; }
@@ -198,6 +198,7 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .transcript-unit.transcript-cut { text-decoration: line-through; color: #8a8f98; }
 .transcript-note { margin: 0.25rem 0; }
 .review-list { list-style: none; margin: 0.75rem 0 0; padding: 0; font-size: 0.9rem; font-variant-numeric: tabular-nums; border: 1px solid #e3e3e3; border-radius: 8px; background: #fff; overflow: hidden; }
+.review-list:empty { display: none; }
 .review-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; padding: 0.5rem 0.75rem; border-top: 1px solid #eee; }
 .review-list li:first-child { border-top: 0; }
 .review-list button { padding: 0.25rem 0.7rem; font-size: 0.85rem; }
@@ -210,7 +211,7 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .render-busy.htmx-request { visibility: visible; }
 .render-busy.htmx-request::after { content: ""; display: inline-block; width: 0.8em; animation: render-dots 1s steps(4, end) infinite; overflow: hidden; vertical-align: bottom; }
 .render-out { margin-top: 0.5rem; }
-.render-out:empty { display: none; }
+.render-out:empty { margin-top: 0; }
 .render-card { padding: 0.9rem 1rem; border: 1px solid #d5d9e0; border-radius: 8px; background: #fff; animation: pauses-in 0.25s ease-out; }
 .render-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; margin: 0 0 0.75rem; font-variant-numeric: tabular-nums; }
 .render-stat { padding: 0.2rem 0.6rem; border-radius: 999px; background: #eef0f4; color: #444; }
