@@ -197,7 +197,7 @@ If the server replies with status 409, the panel shows the message from the serv
 The review panel plays the cleaned result at once. It needs no render and makes no request for a change.
 
 1. Select **播放**. The audio is already in memory, because the page loaded and decoded it when you opened the panel. Play, seek, decision and cut make no request.
-2. Select **原声** or **处理后** to switch between the original and the cleaned audio. The play position stays at the same point of the speech. The page maps the position with the same rules as the render. The time next to the seek bar shows the current time and the total time of the current mode: the source length in 原声 and the cleaned length in 处理后.
+2. Select **原声** or **处理后** to switch between the original and the cleaned audio. The play position stays at the same point of the speech. The page maps the position with the same rules as the render. The time above the seek bar shows the current time and the total time of the current mode: the source length in 原声 and the cleaned length in 处理后.
 3. To move the position, use the seek bar (**播放位置**) or click on the waveform. The seek bar works with the keyboard: use the arrow keys. A click on the waveform at the source time `t` moves the position to `t` in 原声 and to the matching output time in 处理后. A drag on the waveform does not seek. It selects a range for **剪切所选**. A vertical line (the playhead) on the waveform shows the source position in both modes.
 4. Select **试听前后** in a row to hear 2 s before and 2 s after that segment, in the current mode. The window stops at the start and end of the audio.
 5. Accept, reject or cut a segment while the preview plays. The preview starts again from the same point with the new cuts.
@@ -272,7 +272,7 @@ The test is skipped when `VOICEOVER_STUDIO_ASR_MODEL` or `VOICEOVER_STUDIO_ASR_S
 
 8. Select **查找停顿** first. The render needs the `edl.json` file. While a recording has no `edl.json`, the step 5 area shows the hint "请先查找停顿。" next to **渲染**. The page asks the server for `edl.json` when it loads, so the hint is correct before you open the review panel. The hint disappears when a detection ends or when the page loads an EDL. If the request fails, the hint stays visible.
 9. Select **渲染** below the recording. The button is disabled and a busy text shows while the server works.
-10. When the render ends, the page shows an audio player, the duration before and after the cuts, and the links **下载 WAV** and **下载 MP3**.
+10. When the render ends, the page shows an audio player, the duration before and after the cuts, and the links **下载 WAV** and **下载 MP3**. The two links look like buttons.
 
 The server renders `master.wav` with `ffmpeg`:
 
@@ -357,7 +357,7 @@ What the command does:
 
 1. It builds `./cmd/server` into a temporary folder.
 2. It starts the server on a free loopback port. The temporary folder is the working directory, so `config.local.toml` is not read. The data folder is temporary. The ASR and LLM providers are `fake`. No Ollama and no whisper.cpp model are needed.
-3. It runs these steps and prints `ok <step>` for each one: make a project, save the script and reload, record, find pauses (查找停顿), review (审阅) with one accept, one reject and one manual cut, play (播放) in 原声 and 处理后, seek in both modes (the seek bar with a set value and with the arrow key, and a waveform click, each checked against the time from the stored EDL, with the total time and the playhead) and a check that the page made exactly one audio request, load error and retry (the check blocks the `preview` route, sees the message and **重试**, then loads the audio with **重试**), transcript (识别文本: the fake ASR text, a unit click, the cut marks and 用作脚本 with the replace question accepted), and render (渲染) with a check of the WAV and MP3 links.
+3. It runs these steps and prints `ok <step>` for each one: make a project, save the script and reload, record, find pauses (查找停顿), review (审阅) with one accept, one reject and one manual cut, play (播放) in 原声 and 处理后, seek in both modes (the seek bar with a set value and with the arrow key, and a waveform click, each checked against the time from the stored EDL, with the total time and the playhead) and a check that the page made exactly one audio request, load error and retry (the check blocks the `preview` route, sees the message and **重试**, then loads the audio with **重试**), transcript (识别文本: the fake ASR text, a unit click, the cut marks and 用作脚本 with the replace question accepted), and render (渲染) with a check of the WAV and MP3 links. At 390 px wide, each screenshot step also checks that the page does not scroll sideways and that the seek bar is at least 8rem wide.
 4. It stops the server and deletes the temporary folders. This also happens after a failure and after Ctrl-C.
 
 The command stops at the first broken step. It prints `FAIL <step>: <reason>` and exits with code 1. These events fail a step:

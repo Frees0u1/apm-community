@@ -620,6 +620,18 @@ class Check:
             for width in (WIDE, NARROW):
                 p.set_viewport_size({"width": width, "height": 900})
                 path = self.out / f"{name}-{width}.png"
+                if width == NARROW:
+                    over = p.evaluate(
+                        "() => document.documentElement.scrollWidth"
+                        " - document.documentElement.clientWidth"
+                    )
+                    if over > 0:
+                        raise StepError(
+                            f"the page scrolls sideways by {over}px at {width}px in {name}"
+                        )
+                    seek = p.locator(".preview-seek:visible")
+                    if seek.count() and seek.first.bounding_box()["width"] < 128:
+                        raise StepError(f"the seek bar is under 8rem wide at {width}px")
                 if selector:
                     p.locator(selector).first.screenshot(path=path)
                 else:
