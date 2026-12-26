@@ -273,6 +273,34 @@ func joinTokens(tokens []token) []Word {
 	return words
 }
 
+// SplitText splits a text into units with the unit rules of joinTokens, so text
+// that a person types gets the same units that whisper would give for it:
+// white space separates units, each CJK character is its own unit, a letter or
+// a digit after a CJK character starts a new unit, and any other character,
+// such as punctuation, joins the current unit. The result has no empty unit.
+func SplitText(text string) []string {
+	var units []string
+	var cur []byte
+	flush := func() {
+		if len(cur) > 0 {
+			units = append(units, string(cur))
+		}
+		cur = nil
+	}
+	for _, r := range text {
+		if unicode.IsSpace(r) {
+			flush()
+			continue
+		}
+		if len(cur) == 0 || isCJK(r) || (endsWithCJK(cur) && (unicode.IsLetter(r) || unicode.IsDigit(r))) {
+			flush()
+		}
+		cur = utf8.AppendRune(cur, r)
+	}
+	flush()
+	return units
+}
+
 // markerTokens returns the number of tokens from tokens[i] that form one marker
 // such as "[BLANK_AUDIO]" or "(music)", or 0 when they form none. Without -sow,
 // whisper can write a marker as several tokens.
