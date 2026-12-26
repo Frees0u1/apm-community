@@ -210,25 +210,80 @@
       u.node.classList.toggle("transcript-selected", !!st.sel && i >= st.sel.lo && i <= st.sel.hi);
     });
     var bar = root.querySelector(".transcript-actions");
-    if (!bar) return;
-    bar.hidden = !r;
-    if (r) bar.querySelector(".transcript-range").textContent = r.start.toFixed(2) + " - " + r.end.toFixed(2) + " 秒";
-    // On a phone the bar is fixed at the bottom. The page keeps room for it while it shows.
-    // The height comes from the bar that shows, which may be the bar of another panel.
-    var open = document.querySelector(".transcript-actions:not([hidden])");
-    var html = document.documentElement;
-    html.classList.toggle("transcript-bar-open", !!open);
-    if (open) html.style.setProperty("--transcript-bar-h", open.offsetHeight + "px");
+    if (bar) {
+      bar.hidden = !r;
+      if (r) bar.querySelector(".transcript-range").textContent = rangeText(r);
+    }
+    var menu = root.querySelector(".transcript-menu");
+    if (menu) {
+      if (r) menu.querySelector(".transcript-range").textContent = rangeText(r);
+      placeMenu(root, st);
+    }
   }
 
-  // reveal scrolls one unit into view. scroll-padding-bottom keeps it above the fixed bar.
+  function rangeText(r) {
+    return r.start.toFixed(2) + " - " + r.end.toFixed(2) + " 秒";
+  }
+
+  // --- Menu ------------------------------------------------------------------
+  // A touch selection also opens a small menu at the selection. The menu sits inside
+  // .transcript with position: absolute, so no browser toolbar or viewport change moves it.
+  // It is a visual copy of .transcript-actions, which stays in the page flow and is the
+  // group that a screen reader announces (the menu has aria-hidden).
+  var MENU_GAP = 6;
+
+  // placeMenu shows the menu above the first selected unit, or below the last one when
+  // the space above is outside the screen. It hides the menu when no touch selection
+  // exists, or when the selection scrolled out of the text box.
+  function placeMenu(root, st) {
+    var menu = root.querySelector(".transcript-menu");
+    var box = root.querySelector(".transcript");
+    var text = root.querySelector(".transcript-text");
+    if (!menu || !box || !text) return;
+    var first = st.sel && st.units[st.sel.lo];
+    var last = st.sel && st.units[st.sel.hi];
+    if (!st.menu || !first || !last) {
+      menu.hidden = true;
+      return;
+    }
+    var top = first.node.getClientRects()[0];
+    var rects = last.node.getClientRects();
+    var bottom = rects[rects.length - 1];
+    var view = text.getBoundingClientRect();
+    if (!top || !bottom || bottom.bottom < view.top || top.top > view.bottom) {
+      menu.hidden = true;
+      return;
+    }
+    menu.hidden = false;
+    var b = box.getBoundingClientRect();
+    var h = menu.offsetHeight;
+    var w = menu.offsetWidth;
+    var above = top.top - h - MENU_GAP;
+    var y = above >= 0 ? above : bottom.bottom + MENU_GAP;
+    var x = Math.max(0, Math.min(top.left - b.left, b.width - w));
+    menu.style.left = x + "px";
+    menu.style.top = (y - b.top) + "px";
+  }
+
+  // placeMenus keeps every open menu at its selection after a scroll or a resize.
+  function placeMenus() {
+    document.querySelectorAll(".review").forEach(function (root) {
+      var st = panels.get(root);
+      if (st && st.sel && st.menu) placeMenu(root, st);
+    });
+  }
+
+  // A scroll of .transcript-text does not bubble, so the listener captures it.
+  document.addEventListener("scroll", placeMenus, true);
+  window.addEventListener("resize", placeMenus);
+
   function reveal(st, i) {
     var u = st.units[i];
     if (u && u.node.scrollIntoView) u.node.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
   // clearOthers drops the selection of every other panel. The page has one panel for
-  // each recording, and the fixed bars of two panels would sit on top of each other.
+  // each recording, and the action groups of two panels would show at once.
   function clearOthers(root) {
     document.querySelectorAll(".review").forEach(function (other) {
       var ost = panels.get(other);
@@ -241,11 +296,14 @@
     if (lastTouch) clearOthers(root);
     st.anchor = a;
     st.sel = { lo: Math.min(a, b), hi: Math.max(a, b) };
+    // Only a touch selection opens the menu.
+    st.menu = lastTouch;
     paint(root, st);
   }
 
   function clear(root, st) {
     st.sel = null;
+    st.menu = false;
     paint(root, st);
   }
 
@@ -433,6 +491,12 @@
       if (st.sel) clear(root, st);
       unit.dispatchEvent(new CustomEvent("transcript:seek", { bubbles: true, detail: { time: st.units[idx].start } }));
       return;
+    }
+    // A button of the menu names its action in data-act. A later action goes in the same way.
+    var menuBtn = t.closest(".transcript-menu [data-act]");
+    if (menuBtn) {
+      var what = menuBtn.dataset.act;
+      return what === "cancel" ? clear(root, st) : act(root, st, what);
     }
     if (t.closest(".transcript-cut-selected")) return act(root, st, "cut");
     if (t.closest(".transcript-restore-selected")) return act(root, st, "restore");

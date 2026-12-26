@@ -204,11 +204,23 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .transcript-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.5rem 0; }
 .transcript-actions[hidden] { display: none; }
 .transcript-range { margin-right: 0.25rem; font-variant-numeric: tabular-nums; }
-@media (prefers-reduced-motion: reduce) { .transcript-unit { transition: none; } }
-@keyframes bar-in {
-  from { opacity: 0; transform: translateY(8px); }
+/* The selection menu of a touch selection. It is placed by transcript.js, inside .transcript. */
+.transcript { position: relative; }
+.transcript-menu {
+  position: absolute; left: 0; top: 0; z-index: 10; box-sizing: border-box; max-width: 100%;
+  display: flex; flex-direction: column; gap: 0.25rem; padding: 0.4rem;
+  background: #fff; border: 1px solid #d8d8d8; border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16); animation: menu-in 0.14s ease-out;
+}
+.transcript-menu[hidden] { display: none; }
+.transcript-menu .transcript-range { margin: 0; text-align: center; font-size: 0.85rem; white-space: nowrap; }
+.transcript-menu-actions { display: flex; gap: 0.3rem; }
+.transcript-menu-actions button { flex: 1 1 0; min-width: 44px; min-height: 44px; padding: 0 0.5rem; white-space: nowrap; touch-action: manipulation; }
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }
+@media (prefers-reduced-motion: reduce) { .transcript-unit { transition: none; } .transcript-menu { animation: none; } }
 .transcript-note { margin: 0.25rem 0; }
 .review-list { list-style: none; margin: 0.75rem 0 0; padding: 0; font-size: 0.9rem; font-variant-numeric: tabular-nums; border: 1px solid #e3e3e3; border-radius: 8px; background: #fff; overflow: hidden; }
 .review-list:empty { display: none; }
@@ -277,19 +289,11 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
   .rec-head audio, .render-out audio { max-width: 100%; }
   .preview-pos { margin-left: 0; flex: 1 1 100%; }
   .btn-link { flex: 1 1 8rem; text-align: center; }
-  /* Phone: the transcript is easy to hit, and its action bar is fixed at the bottom. */
+  /* Phone: the transcript is easy to hit. The action group stays in the page flow. */
   .transcript-text { font-size: 18px; line-height: 2; max-height: 14rem; }
   .transcript-unit { padding: 0 0.15em; }
-  .transcript-actions {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; margin: 0;
-    padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom));
-    background: #fff; border-top: 1px solid #d8d8d8; box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.08);
-    animation: bar-in 0.16s ease-out;
-  }
   .transcript-range { flex: 1 1 100%; margin: 0; }
   .transcript-actions button { flex: 1 1 0; min-width: 44px; min-height: 44px; padding-left: 0.25rem; padding-right: 0.25rem; white-space: nowrap; touch-action: manipulation; }
-  html.transcript-bar-open { scroll-padding-bottom: calc(var(--transcript-bar-h, 7rem) + 0.5rem); }
-  html.transcript-bar-open body { padding-bottom: calc(var(--transcript-bar-h, 7rem) + 0.5rem); }
 }
 @keyframes polish-in {
   from { opacity: 0; transform: translateY(-4px); }
@@ -301,7 +305,6 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
   #rec-toggle[data-state="recording"] { animation: none; }
   .teleprompter { transition: none; }
   .pauses-result { animation: none; }
-  .transcript-actions { animation: none; }
   .render-card { animation: none; }
   .render-busy.htmx-request::after { animation: none; content: "..."; width: auto; }
   .pauses-bar::-webkit-progress-value, .pauses-bar::-moz-progress-bar { transition: none; }
