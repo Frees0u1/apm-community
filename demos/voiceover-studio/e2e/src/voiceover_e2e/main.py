@@ -43,8 +43,64 @@ POS_JS = """() => {
 }"""
 
 
+# The total time in .preview-pos: the number after the slash.
+TOTAL_JS = """() => {
+  const t = document.querySelector(".review .preview-pos").textContent;
+  const m = /\\/ (\\d+):(\\d+\\.\\d+)$/.exec(t);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : -1;
+}"""
+
+# The playhead position in percent of the waveform width, or -1 when it is hidden.
+PLAYHEAD_JS = """() => {
+  const h = document.querySelector(".review .review-playhead");
+  return h && !h.hidden ? parseFloat(h.style.left) : -1;
+}"""
+
+# The two routes that carry the audio of a recording. The page loads one of them, once.
+AUDIO_URL = re.compile(r"/recordings/[^/]+/(preview|master\.wav)(\?|$)")
+PREVIEW_URL = re.compile(r"/recordings/[^/]+/preview(\?|$)")
+
+
 class StepError(Exception):
     pass
+
+
+def applied_cut(s: dict) -> tuple[float, float] | None:
+    """The interval that one EDL segment takes out, as edl.Removed has it."""
+    if s.get("decision") == "rejected" or (not s.get("decision") and s.get("suggestion")):
+        return None
+    if s["action"] == "cut":
+        return s["start"], s["end"]
+    return s["start"] + s["keep"] / 2, s["end"] - s["keep"] / 2
+
+
+def time_map(edl: dict) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+    """Returns the merged cuts and the kept stretches of the EDL, as edl.NewTimeMap has them."""
+    total = edl["source_duration"]
+    spans = sorted(
+        (max(0.0, a), min(total, b))
+        for a, b in filter(None, map(applied_cut, edl["segments"]))
+        if max(0.0, a) < min(total, b)
+    )
+    cuts: list[tuple[float, float]] = []
+    for a, b in spans:
+        if cuts and a <= cuts[-1][1]:
+            cuts[-1] = (cuts[-1][0], max(cuts[-1][1], b))
+        else:
+            cuts.append((a, b))
+    kept, at = [], 0.0
+    for a, b in cuts:
+        if a > at:
+            kept.append((at, a))
+        at = b
+    if at < total:
+        kept.append((at, total))
+    return cuts, kept
+
+
+def to_output(cuts: list[tuple[float, float]], t: float) -> float:
+    """edl.TimeMap.ToOutput for a time t in a kept stretch: t minus the cuts before it."""
+    return t - sum(b - a for a, b in cuts if b <= t)
 
 
 class Check:
@@ -77,6 +133,19 @@ class Check:
         self.page.on("pageerror", lambda e: self.issues.append(f"page error: {e}"))
         self.page.on("requestfailed", self._failed)
         self.page.on("response", self._response)
+        # The audio requests since the last load of the page. The page must make one.
+        self.audio_requests: list[str] = []
+        self.tolerate_preview_failure = False
+        self.page.on("request", self._request)
+        self.page.on("framenavigated", self._navigated)
+
+    def _request(self, req) -> None:
+        if AUDIO_URL.search(req.url):
+            self.audio_requests.append(req.url)
+
+    def _navigated(self, frame) -> None:
+        if frame == self.page.main_frame:
+            self.audio_requests.clear()
 
     def close(self) -> None:
         self.browser.close()
@@ -88,10 +157,15 @@ class Check:
         # Chromium logs a failed load as a console error. The expected 404 below is one.
         if "404" in msg.text and EDL_URL.search(msg.location.get("url", "")):
             return
+        # The retry step blocks the preview route on purpose.
+        if self.tolerate_preview_failure and PREVIEW_URL.search(msg.location.get("url", "")):
+            return
         self.issues.append(f"console error: {msg.text}")
 
     def _failed(self, req) -> None:
         reason = req.failure or ""
+        if self.tolerate_preview_failure and PREVIEW_URL.search(req.url):
+            return
         if "ERR_ABORTED" in reason:  # the page cancelled it, for example on a reload
             return
         self.issues.append(f"request failed: {req.url} ({reason})")
@@ -270,13 +344,6 @@ class Check:
             url = self.base + root.get_attribute("data-edl")
             return self.context.request.get(url).json()["segments"]
 
-        def applied_cut(s: dict) -> tuple[float, float] | None:
-            if s.get("decision") == "rejected" or (not s.get("decision") and s.get("suggestion")):
-                return None
-            if s["action"] == "cut":
-                return s["start"], s["end"]
-            return s["start"] + s["keep"] / 2, s["end"] - s["keep"] / 2
-
         def covering(mid: float) -> list[tuple[int, dict]]:
             found = []
             for i, s in enumerate(segments()):
@@ -399,6 +466,111 @@ class Check:
             if (root.locator(".preview-play").text_content() or "").strip() == "停止":
                 root.locator(".preview-play").click()
 
+    def seek(self) -> None:
+        """Seek bar, keyboard and waveform click in each mode, and one audio request.
+
+        The expected times come from the stored EDL with the rule of edl.TimeMap, the
+        same one that transcript_marks uses for the marks.
+        """
+        p = self.page
+        root = p.locator(".review").first
+        edl = self.context.request.get(self.base + root.get_attribute("data-edl")).json()
+        source = edl["source_duration"]
+        cuts, kept = time_map(edl)
+        if not cuts:
+            raise StepError("the EDL has no applied cut, so 处理后 would equal 原声")
+        # A click in the last long kept stretch has cuts before it: the two modes differ.
+        long_kept = [k for k in kept if k[1] - k[0] >= 0.3]
+        if not long_kept:
+            raise StepError(f"no kept stretch of 0.3 s to click in: {kept}")
+        a, b = long_kept[-1]
+        t = (a + b) / 2
+        totals = {"source": source, "cleaned": source - sum(y - x for x, y in cuts)}
+        wanted = {"source": t, "cleaned": to_output(cuts, t)}
+        wave = root.locator(".review-wave")
+        bar = root.locator(".preview-seek")
+        for mode in ("source", "cleaned"):
+            root.locator(f'.preview-mode[data-mode="{mode}"]').click()
+            expect(root.locator(f'.preview-mode[data-mode="{mode}"]')).to_have_attribute(
+                "aria-pressed", "true"
+            )
+            total = totals[mode]
+            try:
+                p.wait_for_function(f"w => Math.abs(({TOTAL_JS})() - w) < 0.02", arg=total)
+            except PlaywrightTimeoutError as e:
+                raise StepError(
+                    f"the total time in {mode} mode is {p.evaluate(TOTAL_JS)} s, not {total:.2f} s"
+                ) from e
+            if abs(float(bar.get_attribute("max")) - total) > 0.02:
+                raise StepError(f"the seek bar max in {mode} mode is {bar.get_attribute('max')}")
+            # The seek bar, with a fill and then with the keyboard.
+            target = round(total / 2, 1)
+            # Playwright cannot fill a range input. Set the value as a user drag would:
+            # one input event, then one change event.
+            bar.evaluate(
+                """(el, v) => { el.value = v;
+                  el.dispatchEvent(new Event("input", { bubbles: true }));
+                  el.dispatchEvent(new Event("change", { bubbles: true })); }""",
+                str(target),
+            )
+            self.wait_pos(target, f"the seek bar in {mode} mode")
+            bar.focus()
+            p.keyboard.press("ArrowRight")
+            self.wait_pos(target + 0.1, f"the arrow key on the seek bar in {mode} mode")
+            # A click on the waveform at the source time t.
+            box = wave.bounding_box()
+            p.mouse.click(box["x"] + box["width"] * t / source, box["y"] + box["height"] / 2)
+            self.wait_pos(wanted[mode], f"the waveform click at {t:.2f} s in {mode} mode")
+            head = p.evaluate(PLAYHEAD_JS)
+            if abs(head - 100 * t / source) > 1.0:
+                raise StepError(
+                    f"the playhead is at {head:.1f} % in {mode} mode, "
+                    f"not at {100 * t / source:.1f} % (source time {t:.2f} s)"
+                )
+        # One request for the audio, for the waveform and the preview together. Neither
+        # the waveform nor the play step above may have made a second one.
+        if len(self.audio_requests) != 1:
+            raise StepError(
+                f"the page made {len(self.audio_requests)} audio requests, not 1: "
+                f"{self.audio_requests}"
+            )
+
+    def wait_pos(self, want: float, what: str) -> None:
+        p = self.page
+        try:
+            p.wait_for_function(f"w => Math.abs(({POS_JS})() - w) < 0.05", arg=want)
+        except PlaywrightTimeoutError as e:
+            raise StepError(
+                f"{what} did not give {want:.2f} s (the page shows {p.evaluate(POS_JS)} s)"
+            ) from e
+
+    def retry(self) -> None:
+        """A failed load shows a message and 重试, and 重试 loads the audio."""
+        p = self.page
+        self.tolerate_preview_failure = True
+        try:
+            p.route(PREVIEW_URL, lambda route: route.abort())
+            p.reload()
+            root = p.locator(".review").first
+            root.locator(".review-open").click()
+            status = root.locator(".preview-status")
+            retry = root.locator(".preview-retry")
+            expect(retry).to_be_visible()
+            if status.get_attribute("data-state") != "error":
+                raise StepError("the preview status is not an error after a failed load")
+            if not (status.text_content() or "").strip():
+                raise StepError("the failed load shows no message")
+            p.unroute(PREVIEW_URL)
+            self.audio_requests.clear()
+        finally:
+            self.tolerate_preview_failure = False
+        retry.click()
+        expect(retry).to_be_hidden()
+        expect(root.locator(".review-wave canvas").first).to_be_visible()
+        expect(status).to_have_text("")
+        if len(self.audio_requests) != 1:
+            raise StepError(f"the retry made {len(self.audio_requests)} audio requests, not 1")
+
     def render(self) -> None:
         p = self.page
         root = p.locator(".render").first
@@ -445,6 +617,8 @@ class Check:
             ("find pauses", self.find_pauses),
             ("review: accept, reject, manual cut", self.review),
             ("play source and cleaned", self.play),
+            ("seek in both modes, one audio request", self.seek),
+            ("load error and retry", self.retry),
             ("transcript: show, seek, use as script", self.transcript),
             ("render", self.render),
         ):

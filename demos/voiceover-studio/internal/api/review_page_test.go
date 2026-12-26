@@ -15,7 +15,11 @@ func TestProjectPageHasReviewPanel(t *testing.T) {
 	page := e.do(httptest.NewRequest("GET", "/projects/"+pid, nil)).Body.String()
 	for _, want := range []string{
 		`class="review"`,
-		`data-audio="` + base + `/master.wav"`,
+		`data-preview="` + base + `/preview"`,
+		`<input type="range" class="preview-seek"`,
+		`aria-label="播放位置"`,
+		`class="review-playhead"`,
+		`class="preview-retry`,
 		`data-edl="` + base + `/edl.json"`,
 		`data-decision="` + base + `/edl/decision"`,
 		`data-cut="` + base + `/edl/cut"`,
@@ -28,6 +32,10 @@ func TestProjectPageHasReviewPanel(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("page misses %q", want)
 		}
+	}
+	// The page no longer names master.wav for the review panel: one route feeds it.
+	if strings.Contains(page, `data-audio=`) {
+		t.Error("the review panel still has a data-audio attribute")
 	}
 	// The page loads no script from another host.
 	if m := regexp.MustCompile(`<script[^>]+src="(?:https?:)?//`).FindString(page); m != "" {
@@ -45,8 +53,38 @@ func TestProjectPageCrossfadeFollowsConfig(t *testing.T) {
 	}
 }
 
-// The preview must make no request while it plays. The one read of master.wav is
-// in loadSource, and no other call to fetch or XMLHttpRequest may appear.
+// The waveform must get its samples from the decoded buffer. If review.js gave
+// wavesurfer a url, or read the audio itself, the page would load the recording twice.
+func TestReviewWaveHasNoAudioRequest(t *testing.T) {
+	e := newEnv(t)
+	js := e.do(httptest.NewRequest("GET", "/static/review.js", nil)).Body.String()
+	i := strings.Index(js, "WaveSurfer.create(")
+	if i < 0 {
+		t.Fatal("review.js does not create a waveform")
+	}
+	j := strings.Index(js[i:], "});")
+	if j < 0 {
+		t.Fatal("cannot find the end of the WaveSurfer.create options")
+	}
+	opts := js[i : i+j]
+	if regexp.MustCompile(`\burl\s*:`).MatchString(opts) {
+		t.Error("review.js creates the waveform with a url option")
+	}
+	for _, want := range []string{"peaks:", "duration:"} {
+		if !strings.Contains(opts, want) {
+			t.Errorf("review.js creates the waveform without %s", want)
+		}
+	}
+	// The only fetch( calls of review.js read the EDL and post a decision.
+	for _, bad := range []string{"master.wav", "dataset.audio", "/preview"} {
+		if strings.Contains(js, bad) {
+			t.Errorf("review.js names %q", bad)
+		}
+	}
+}
+
+// The preview must make no request while it plays. The one read of the preview
+// route is in loadSource, and no other call to fetch or XMLHttpRequest may appear.
 func TestPreviewMakesOneRequest(t *testing.T) {
 	e := newEnv(t)
 	js := e.do(httptest.NewRequest("GET", "/static/preview.js", nil)).Body.String()

@@ -74,6 +74,9 @@ All pages, page messages and server messages are in Simplified Chinese. This doc
 | **试听前后** | Play around |
 | **播放** / **停止** | Play / Stop (preview) |
 | **原声** / **处理后** | Source / Cleaned |
+| **播放位置** | Play position (the seek bar) |
+| **重试** | Retry (after a failed audio load) |
+| **正在解码** | Decoding (status while the page decodes the audio) |
 | **渲染** | Render |
 | **下载 WAV** / **下载 MP3** | Download WAV / Download MP3 |
 
@@ -161,7 +164,7 @@ The server changes `edl.json` under one lock for each recording. The detection j
 Each recording on the project page has a review panel. To use it:
 
 1. Select **查找停顿** and wait for the result. The panel opens when the detection ends.
-2. To open the panel later, select **审阅**. The page loads the waveform only then, so a page with many recordings stays fast. If the recording has no `edl.json`, the panel shows a hint and no regions. The step 5 hint (see "Render and download") shows the same state.
+2. To open the panel later, select **审阅**. The page loads the audio only then, so a page with many recordings stays fast. The panel shows the progress of the load as a percent. When the server sends no `Content-Length`, it shows the bytes read. Then it shows 正在解码 (decoding). Then the waveform appears. The page makes one request for the audio (the `preview` route) and uses it for the waveform and for the preview. If the load or the decode fails, the panel shows a message and the button **重试**. Select **重试** to load again. If the recording has no `edl.json`, the panel shows a hint and no regions. The step 5 hint (see "Render and download") shows the same state.
 3. Read the colors. Each segment is a region on the waveform and a row in the list below it:
 
 | Color | Meaning |
@@ -193,10 +196,11 @@ If the server replies with status 409, the panel shows the message from the serv
 
 The review panel plays the cleaned result at once. It needs no render and makes no request for a change.
 
-1. Select **播放**. The first time, the page loads `master.wav` and decodes it in the browser. This is the only network read. A later play, decision or cut makes no request.
-2. Select **原声** or **处理后** to switch between the original and the cleaned audio. The play position stays at the same point of the speech. The page maps the position with the same rules as the render.
-3. Select **试听前后** in a row to hear 2 s before and 2 s after that segment, in the current mode. The window stops at the start and end of the audio.
-4. Accept, reject or cut a segment while the preview plays. The preview starts again from the same point with the new cuts.
+1. Select **播放**. The audio is already in memory, because the page loaded and decoded it when you opened the panel. Play, seek, decision and cut make no request.
+2. Select **原声** or **处理后** to switch between the original and the cleaned audio. The play position stays at the same point of the speech. The page maps the position with the same rules as the render. The time next to the seek bar shows the current time and the total time of the current mode: the source length in 原声 and the cleaned length in 处理后.
+3. To move the position, use the seek bar (**播放位置**) or click on the waveform. The seek bar works with the keyboard: use the arrow keys. A click on the waveform at the source time `t` moves the position to `t` in 原声 and to the matching output time in 处理后. A drag on the waveform does not seek. It selects a range for **剪切所选**. A vertical line (the playhead) on the waveform shows the source position in both modes.
+4. Select **试听前后** in a row to hear 2 s before and 2 s after that segment, in the current mode. The window stops at the start and end of the audio.
+5. Accept, reject or cut a segment while the preview plays. The preview starts again from the same point with the new cuts.
 
 The preview uses the same rule as the render to choose the removed parts. A rejected segment stays in the audio. A suggestion with no decision stays in the audio. Each cut has a short linear fade out and fade in. Its length is `render.crossfade_ms`. The render crosses the two sides of a cut, so the preview is close to the render but not identical. Use the real render for the final check.
 
@@ -353,7 +357,7 @@ What the command does:
 
 1. It builds `./cmd/server` into a temporary folder.
 2. It starts the server on a free loopback port. The temporary folder is the working directory, so `config.local.toml` is not read. The data folder is temporary. The ASR and LLM providers are `fake`. No Ollama and no whisper.cpp model are needed.
-3. It runs these steps and prints `ok <step>` for each one: make a project, save the script and reload, record, find pauses (查找停顿), review (审阅) with one accept, one reject and one manual cut, play (播放) in 原声 and 处理后, transcript (识别文本: the fake ASR text, a unit click, the cut marks and 用作脚本 with the replace question accepted), and render (渲染) with a check of the WAV and MP3 links.
+3. It runs these steps and prints `ok <step>` for each one: make a project, save the script and reload, record, find pauses (查找停顿), review (审阅) with one accept, one reject and one manual cut, play (播放) in 原声 and 处理后, seek in both modes (the seek bar with a set value and with the arrow key, and a waveform click, each checked against the time from the stored EDL, with the total time and the playhead) and a check that the page made exactly one audio request, load error and retry (the check blocks the `preview` route, sees the message and **重试**, then loads the audio with **重试**), transcript (识别文本: the fake ASR text, a unit click, the cut marks and 用作脚本 with the replace question accepted), and render (渲染) with a check of the WAV and MP3 links.
 4. It stops the server and deletes the temporary folders. This also happens after a failure and after Ctrl-C.
 
 The command stops at the first broken step. It prints `FAIL <step>: <reason>` and exits with code 1. These events fail a step:
