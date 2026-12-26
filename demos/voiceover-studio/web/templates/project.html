@@ -14,7 +14,7 @@
       </div>
       <div class="pauses-result" hidden></div>
     </div>
-    <div class="review" data-audio="/projects/{{$.ID}}/recordings/{{.ID}}/master.wav" data-edl="/projects/{{$.ID}}/recordings/{{.ID}}/edl.json" data-decision="/projects/{{$.ID}}/recordings/{{.ID}}/edl/decision" data-cut="/projects/{{$.ID}}/recordings/{{.ID}}/edl/cut">
+    <div class="review" data-audio="/projects/{{$.ID}}/recordings/{{.ID}}/master.wav" data-edl="/projects/{{$.ID}}/recordings/{{.ID}}/edl.json" data-transcript="/projects/{{$.ID}}/recordings/{{.ID}}/transcript.json" data-decision="/projects/{{$.ID}}/recordings/{{.ID}}/edl/decision" data-cut="/projects/{{$.ID}}/recordings/{{.ID}}/edl/cut">
       <h4 class="step-title"><span class="step-num">4</span>审阅</h4>
       <div class="row">
         <button type="button" class="review-open btn-primary">审阅</button>
@@ -37,6 +37,14 @@
           <button type="button" class="preview-mode btn-secondary" data-mode="cleaned" aria-pressed="true">处理后</button>
           <span class="preview-pos muted">0:00.00 / 0:00.00</span>
           <span class="preview-status muted" role="status"></span>
+        </div>
+        <div class="transcript">
+          <h5 class="transcript-title">识别文本</h5>
+          <p class="transcript-note muted" role="status" hidden></p>
+          <div class="transcript-text" aria-label="识别文本"></div>
+          <div class="row">
+            <button type="button" class="transcript-use btn-secondary" disabled>用作脚本</button>
+          </div>
         </div>
         <p class="review-empty muted" hidden>剪辑清单(EDL)中没有片段。</p>
         <ul class="review-list"></ul>
@@ -100,6 +108,7 @@
   <script src="/static/vendor/wavesurfer/regions.min.js" defer></script>
   <script src="/static/review.js" defer></script>
   <script src="/static/preview.js" defer></script>
+  <script src="/static/transcript.js" defer></script>
 </head>
 <body>
   <main class="wide" data-crossfade-ms="{{.CrossfadeMS}}">

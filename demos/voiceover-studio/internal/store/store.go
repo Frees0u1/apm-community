@@ -1,7 +1,7 @@
 // Package store keeps projects and recordings as files under the data folder.
 //
 // Layout: <data>/projects/<id>/project.json and
-// <data>/projects/<id>/recordings/<rid>/{original.*,master.wav,edl.json} and
+// <data>/projects/<id>/recordings/<rid>/{original.*,master.wav,edl.json,transcript.json} and
 // <data>/projects/<id>/renders/<render_id>/{render.json,audio.wav,audio.mp3}.
 package store
 
@@ -205,6 +205,46 @@ const maxEDL = 16 << 20
 // SaveEDL stores the EDL of a recording as <rid>/edl.json. It never opens
 // master.wav or the original for writing.
 func (s *Store) SaveEDL(pid, rid string, b []byte) error {
+	return s.saveRecordingFile(pid, rid, "edl.json", b)
+}
+
+// LoadEDL returns the stored EDL of a recording, or ErrNotFound.
+func (s *Store) LoadEDL(pid, rid string) ([]byte, error) {
+	return s.loadRecordingFile(pid, rid, "edl.json", maxEDL)
+}
+
+// maxTranscript limits the size of a stored transcript file.
+const maxTranscript = 16 << 20
+
+// SaveTranscript stores the transcript of a recording as <rid>/transcript.json.
+// It replaces an older file. It never opens master.wav or the original for writing.
+func (s *Store) SaveTranscript(pid, rid string, b []byte) error {
+	if len(b) > maxTranscript {
+		return fmt.Errorf("transcript.json is too large")
+	}
+	return s.saveRecordingFile(pid, rid, "transcript.json", b)
+}
+
+// LoadTranscript returns the stored transcript of a recording, or ErrNotFound.
+func (s *Store) LoadTranscript(pid, rid string) ([]byte, error) {
+	return s.loadRecordingFile(pid, rid, "transcript.json", maxTranscript)
+}
+
+// RemoveTranscript deletes the stored transcript of a recording. A missing file is no error.
+func (s *Store) RemoveTranscript(pid, rid string) error {
+	dir, err := s.RecordingDir(pid, rid)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := os.Remove(filepath.Join(dir, "transcript.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func (s *Store) saveRecordingFile(pid, rid, name string, b []byte) error {
 	dir, err := s.RecordingDir(pid, rid)
 	if err != nil {
 		return err
@@ -214,16 +254,15 @@ func (s *Store) SaveEDL(pid, rid string, b []byte) error {
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
 		return ErrNotFound
 	}
-	return writeFileAtomic(dir, "edl.json", b)
+	return writeFileAtomic(dir, name, b)
 }
 
-// LoadEDL returns the stored EDL of a recording, or ErrNotFound.
-func (s *Store) LoadEDL(pid, rid string) ([]byte, error) {
+func (s *Store) loadRecordingFile(pid, rid, name string, limit int) ([]byte, error) {
 	dir, err := s.RecordingDir(pid, rid)
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.Open(filepath.Join(dir, "edl.json"))
+	f, err := os.Open(filepath.Join(dir, name))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNotFound
 	}
@@ -231,12 +270,12 @@ func (s *Store) LoadEDL(pid, rid string) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, maxEDL+1))
+	b, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(b) > maxEDL {
-		return nil, fmt.Errorf("edl.json is too large")
+	if len(b) > limit {
+		return nil, fmt.Errorf("%s is too large", name)
 	}
 	return b, nil
 }

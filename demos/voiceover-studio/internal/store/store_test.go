@@ -154,3 +154,64 @@ func TestEDLRejectsBadIDsAndMissingRecording(t *testing.T) {
 		}
 	}
 }
+
+// AC-1: a transcript is stored next to the EDL, a new one replaces it, and the
+// master file and the original keep their bytes.
+func TestTranscriptSaveLoadRemove(t *testing.T) {
+	s, _ := New(t.TempDir())
+	p, _ := s.Create("A")
+	rid, dir, err := s.NewRecordingID(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	master := filepath.Join(dir, "master.wav")
+	original := filepath.Join(dir, "original.webm")
+	for _, f := range []string{master, original} {
+		if err := os.WriteFile(f, []byte("audio"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.LoadTranscript(p.ID, rid); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("before save: %v", err)
+	}
+	if err := s.SaveTranscript(p.ID, rid, []byte(`{"a":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveTranscript(p.ID, rid, []byte(`{"a":2}`)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.LoadTranscript(p.ID, rid)
+	if err != nil || string(got) != `{"a":2}` {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	for _, f := range []string{master, original} {
+		if b, _ := os.ReadFile(f); string(b) != "audio" {
+			t.Errorf("%s changed: %q", filepath.Base(f), b)
+		}
+	}
+	if err := s.RemoveTranscript(p.ID, rid); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemoveTranscript(p.ID, rid); err != nil {
+		t.Errorf("second remove: %v", err)
+	}
+	if _, err := s.LoadTranscript(p.ID, rid); !errors.Is(err, ErrNotFound) {
+		t.Errorf("after remove: %v", err)
+	}
+}
+
+func TestTranscriptRejectsBadIDs(t *testing.T) {
+	s, _ := New(t.TempDir())
+	p, _ := s.Create("A")
+	for _, rid := range []string{"../../etc", "zzzz", "0123456789abcdef"} {
+		if err := s.SaveTranscript(p.ID, rid, []byte("x")); !errors.Is(err, ErrNotFound) {
+			t.Errorf("SaveTranscript(%q) = %v", rid, err)
+		}
+		if _, err := s.LoadTranscript(p.ID, rid); !errors.Is(err, ErrNotFound) {
+			t.Errorf("LoadTranscript(%q) = %v", rid, err)
+		}
+	}
+	if err := s.RemoveTranscript(p.ID, "../../etc"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("RemoveTranscript = %v", err)
+	}
+}

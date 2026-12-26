@@ -127,6 +127,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/pauses", s.startPauses)
 	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/pauses/events", s.pauseEvents)
 	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/edl.json", s.edlJSON)
+	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/transcript.json", s.transcriptJSON)
 	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/edl/decision", s.edlDecision)
 	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/edl/cut", s.edlCut)
 	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/render", s.renderRecording)

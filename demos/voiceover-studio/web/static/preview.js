@@ -372,6 +372,27 @@
     if (root && root.classList && root.classList.contains("review")) onEDL(root, ev.detail);
   });
 
+  // seek moves the position to a source time. A playing preview starts again there.
+  function seek(root, src) {
+    var st = state(root);
+    if (!st.map) return;
+    var pos = st.mode === "source" ? src : toOutput(st.map, src);
+    pos = Math.min(Math.max(0, pos), duration(st));
+    var was = st.playing;
+    st.pos = pos;
+    if (was) {
+      st.playing = false;
+      start(st, pos, duration(st));
+    }
+    draw(st);
+  }
+
+  // transcript.js sends this event when the user clicks a unit of the transcript.
+  document.addEventListener("transcript:seek", function (ev) {
+    var root = ev.target.closest && ev.target.closest(".review");
+    if (root && ev.detail && typeof ev.detail.time === "number") seek(root, ev.detail.time);
+  });
+
   document.addEventListener("click", function (ev) {
     var t = ev.target;
     if (!t.closest) return;
