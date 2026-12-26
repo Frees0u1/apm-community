@@ -722,6 +722,14 @@ class Check:
             raise StepError(f"the transcript text is {size}px, under 18px")
         shot("transcript-phone-select")
 
+        # A scroll of the page moves the menu with the selection: it keeps its place
+        # next to the units, above or below, still inside the screen.
+        p.evaluate("window.scrollBy(0, 60)")
+        p.wait_for_timeout(100)
+        self._check_menu(p, bar)
+        p.evaluate("window.scrollBy(0, -60)")
+        p.wait_for_timeout(100)
+
         # 取消 in the menu clears the selection.
         menu.locator('[data-act="cancel"]').tap()
         states(False, False)
