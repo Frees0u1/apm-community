@@ -46,7 +46,7 @@
     fetch(button.dataset.url, { method: "POST", body: form })
       .then(function (res) {
         if (!res.ok) {
-          return res.text().then(function (t) { throw new Error(t.trim() || "上传失败"); });
+          return res.text().then(function (t) { throw new Error(t.trim() || res.statusText || ("HTTP " + res.status)); });
         }
         return res.text();
       })
