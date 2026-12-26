@@ -333,8 +333,9 @@
     if (!root) return;
     var st = state(root);
     var i = indexOf(st, ev.target);
+    // A new press ends the guard of the last long press, if its click never came.
+    st.noClick = false;
     if (lastTouch) {
-      st.noClick = false;
       if (i < 0) return;
       hold = { st: st, x: ev.clientX, y: ev.clientY, timer: setTimeout(function () {
         hold = null;
