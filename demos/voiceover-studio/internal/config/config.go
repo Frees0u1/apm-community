@@ -65,6 +65,13 @@ type Render struct {
 	TargetLUFS float64 `toml:"target_lufs"`
 }
 
+// Review holds the settings of the review.
+type Review struct {
+	// SnapWindowMS is how far a snapped edge may move, in ms. It is 0 to 500.
+	// 0 turns snapping off.
+	SnapWindowMS int `toml:"snap_window_ms"`
+}
+
 // Config holds all settings.
 type Config struct {
 	Addr    string `toml:"addr"`
@@ -73,6 +80,7 @@ type Config struct {
 	LLM     LLM    `toml:"llm"`
 	Pauses  Pauses `toml:"pauses"`
 	Render  Render `toml:"render"`
+	Review  Review `toml:"review"`
 }
 
 // Environment variable names. All carry the prefix VOICEOVER_STUDIO_.
@@ -94,6 +102,8 @@ const (
 
 	EnvCrossfadeMS = "VOICEOVER_STUDIO_RENDER_CROSSFADE_MS"
 	EnvTargetLUFS  = "VOICEOVER_STUDIO_RENDER_TARGET_LUFS"
+
+	EnvSnapWindowMS = "VOICEOVER_STUDIO_REVIEW_SNAP_WINDOW_MS"
 )
 
 // Load decodes defaults (TOML text), then the file at localPath if it exists,
@@ -172,7 +182,26 @@ func Load(defaults []byte, localPath string, getenv func(string) string) (Config
 	if err := c.Render.validate(); err != nil {
 		return Config{}, err
 	}
+	if err := overrideInt(&c.Review.SnapWindowMS, EnvSnapWindowMS, getenv(EnvSnapWindowMS)); err != nil {
+		return Config{}, err
+	}
+	if err := c.Review.validate(); err != nil {
+		return Config{}, err
+	}
 	return c, nil
+}
+
+// Limits of the review settings.
+const (
+	MinSnapWindowMS = 0
+	MaxSnapWindowMS = 500
+)
+
+func (r Review) validate() error {
+	if r.SnapWindowMS < MinSnapWindowMS || r.SnapWindowMS > MaxSnapWindowMS {
+		return fmt.Errorf("review.snap_window_ms must be between %d and %d, got %d", MinSnapWindowMS, MaxSnapWindowMS, r.SnapWindowMS)
+	}
+	return nil
 }
 
 // Limits of the render settings.

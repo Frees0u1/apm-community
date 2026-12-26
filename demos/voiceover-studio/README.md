@@ -135,7 +135,8 @@ The server has these routes for pauses:
 | `GET /projects/{id}/recordings/{rid}/edl.json` | The stored EDL. |
 | `GET /projects/{id}/recordings/{rid}/transcript.json` | The stored transcript: `{"units": [{"text", "start", "end"}], "text": "..."}`. The times are seconds in the source. The route answers 404 when the file is missing, when the ID is malformed, or when the file holds no units. The 404 body is `{"error", "reason"}`. `reason` is the fixed `asr_skipped` or `asr_error` text of the last detection, or an empty string. |
 | `POST /projects/{id}/recordings/{rid}/edl/decision` | Store the review decision of one segment. The JSON body is `{"index", "start", "end", "decision"}`. All four fields are required. `decision` is `accepted` or `rejected`. `start` and `end` must equal the `start` and `end` of the segment at `index`. |
-| `POST /projects/{id}/recordings/{rid}/edl/cut` | Add a manual cut. The JSON body is `{"start", "end"}`. Both fields are required. The numbers are seconds in the source, with `0 <= start < end <= source_duration`. |
+| `POST /projects/{id}/recordings/{rid}/edl/cut` | Add a manual cut. The JSON body is `{"start", "end", "snap"}`. `start` and `end` are required. The numbers are seconds in the source, with `0 <= start < end <= source_duration`. `snap` is optional (see "Snap to silence"). |
+| `POST /projects/{id}/recordings/{rid}/edl/restore` | Put the audio in a range back. The JSON body is the same as for `edl/cut`. Each segment that overlaps the range is split. The parts outside the range keep their decision. The part inside the range stays in the EDL with the decision `rejected`, and the render does not apply it. A `shorten` part inside the range stays a `shorten` part with the same `keep`, so a later accept takes out the middle only. When that part is not longer than `keep`, it becomes a cut. The server drops a `shorten` part outside the range when its length is at or below `keep`. A range with no segment changes nothing. The reply is the new EDL. The checks and the statuses (400, 404, 409, 413, 422) are the same as for `edl/cut`. |
 
 ## Review the EDL
 
@@ -145,7 +146,7 @@ Each segment has an optional `decision`: `accepted` or `rejected`. A segment wit
 - A `rejected` segment is never applied, also when it is not a suggestion.
 - A segment with no decision is applied when it is not a suggestion.
 
-Both review routes return the new EDL as JSON. They have these replies:
+The review routes return the new EDL as JSON. They have these replies:
 
 | Status | Cause |
 |---|---|
@@ -154,10 +155,23 @@ Both review routes return the new EDL as JSON. They have these replies:
 | 409 | A pause detection runs for the recording. For `decision`: `index`, `start` and `end` do not match a segment. Load the EDL again and retry. |
 | 413 | The body is larger than 4 KiB. |
 | 422 | The stored EDL is not valid. |
+| 500 | `snap` is true and the server cannot read `master.wav` as 48 kHz mono 16-bit audio. |
 
 A manual cut uses `Merge`. It wins over each segment that it overlaps and trims that segment to the parts outside the cut. A trimmed part keeps its `decision`. The indexes of the segments can change after a cut, so send the `start` and `end` with each decision. A review has no way to clear a decision. A new detection replaces `edl.json` and removes all decisions and manual cuts.
 
 The server changes `edl.json` under one lock for each recording. The detection job saves its result under the same lock.
+
+### Snap to silence
+
+`edl/cut` and `edl/restore` accept the optional boolean field `snap`. Without it, or with `false`, the server stores the times of the request unchanged. The waveform drag does not send `snap`, so its times stay exact.
+
+With `snap` set to `true`, the server moves each edge to a quieter point:
+
+1. It divides the time near the edge into frames of 10 ms, counted from the edge.
+2. It measures the energy of each frame in `master.wav`. The server reads only the part of the file inside the window.
+3. It moves the edge to the frame with the lowest energy. When two frames have the same energy, it uses the frame nearest the edge.
+
+An edge moves at most `review.snap_window_ms` in each direction. For `edl/restore`, `start` moves only earlier and `end` moves only later, so a snapped restore never gets smaller than the request. An edge also stays inside the recording. If `transcript.json` has units, an edge stays between the midpoints of the unit before it and the unit after it, so it does not move into a word. If the snapped `start` is not below the snapped `end`, the server keeps both original edges.
 
 ### Review on the page
 
@@ -405,10 +419,13 @@ The server reads three sources. A later source overrides an earlier source.
 | Silence level (dB) | `pauses.threshold_db` | `VOICEOVER_STUDIO_PAUSES_THRESHOLD_DB` | `-40` |
 | Crossfade at each cut (ms) | `render.crossfade_ms` | `VOICEOVER_STUDIO_RENDER_CROSSFADE_MS` | `20` |
 | Loudness target (LUFS) | `render.target_lufs` | `VOICEOVER_STUDIO_RENDER_TARGET_LUFS` | `-16` |
+| Snap window (ms) | `review.snap_window_ms` | `VOICEOVER_STUDIO_REVIEW_SNAP_WINDOW_MS` | `120` |
 
 The pause settings must follow these rules. Otherwise the server stops at start. `min_pause_ms` and `keep_pause_ms` are above 0, and `keep_pause_ms` is below `min_pause_ms`. `threshold_db` is below 0 and not below -120.
 
 The render settings must follow these rules. Otherwise the server stops at start. `crossfade_ms` is from 10 to 30. `target_lufs` is from -70 to -5.
+
+The review setting must follow this rule. Otherwise the server stops at start. `snap_window_ms` is from 0 to 500. The value 0 turns snapping off.
 
 Provider names: `none` returns a "not configured" error. `fake` returns fixed output for tests. `whisper_cpp` (ASR only) runs the whisper.cpp command line tool. `openai_compatible` (LLM only) calls an OpenAI-compatible chat API. An unknown name stops the server at start.
 

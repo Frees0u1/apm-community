@@ -15,6 +15,8 @@ var defaultPauses = Pauses{MinPauseMS: 700, KeepPauseMS: 300, ThresholdDB: -40}
 
 var defaultRender = Render{CrossfadeMS: 20, TargetLUFS: -16}
 
+var defaultReview = Review{SnapWindowMS: 120}
+
 const defaults = `addr = "127.0.0.1:1"
 data_dir = "d"
 [asr]
@@ -34,6 +36,8 @@ threshold_db = -40
 [render]
 crossfade_ms = 20
 target_lufs = -16
+[review]
+snap_window_ms = 120
 `
 
 func writeLocal(t *testing.T, body string) string {
@@ -82,10 +86,10 @@ polish = "p-local"
 		env   map[string]string
 		want  Config
 	}{
-		{"defaults only", "", nil, Config{"127.0.0.1:1", "d", ASR{Provider: "none", Binary: "bin-default"}, llm("none", "http://127.0.0.1:1/v1", "m-default", "10s", "p-default"), defaultPauses, defaultRender}},
-		{"local over defaults", local, nil, Config{"127.0.0.1:2", "d", ASR{"fake", "bin-default", "model-local", "en", "prompt-local"}, llm("none", "http://127.0.0.1:2/v1", "m-local", "20s", "p-local"), defaultPauses, defaultRender}},
-		{"env over local", local, env, Config{"127.0.0.1:3", "e", ASR{"env-asr", "bin-env", "model-env", "zh", "prompt-env"}, llm("fake", "http://127.0.0.1:3/v1", "m-env", "30s", "p-local"), defaultPauses, defaultRender}},
-		{"env over defaults", "", env, Config{"127.0.0.1:3", "e", ASR{"env-asr", "bin-env", "model-env", "zh", "prompt-env"}, llm("fake", "http://127.0.0.1:3/v1", "m-env", "30s", "p-default"), defaultPauses, defaultRender}},
+		{"defaults only", "", nil, Config{"127.0.0.1:1", "d", ASR{Provider: "none", Binary: "bin-default"}, llm("none", "http://127.0.0.1:1/v1", "m-default", "10s", "p-default"), defaultPauses, defaultRender, defaultReview}},
+		{"local over defaults", local, nil, Config{"127.0.0.1:2", "d", ASR{"fake", "bin-default", "model-local", "en", "prompt-local"}, llm("none", "http://127.0.0.1:2/v1", "m-local", "20s", "p-local"), defaultPauses, defaultRender, defaultReview}},
+		{"env over local", local, env, Config{"127.0.0.1:3", "e", ASR{"env-asr", "bin-env", "model-env", "zh", "prompt-env"}, llm("fake", "http://127.0.0.1:3/v1", "m-env", "30s", "p-local"), defaultPauses, defaultRender, defaultReview}},
+		{"env over defaults", "", env, Config{"127.0.0.1:3", "e", ASR{"env-asr", "bin-env", "model-env", "zh", "prompt-env"}, llm("fake", "http://127.0.0.1:3/v1", "m-env", "30s", "p-default"), defaultPauses, defaultRender, defaultReview}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -158,6 +162,67 @@ func TestLoadPausesInvalid(t *testing.T) {
 		{"env nan", "", map[string]string{EnvThresholdDB: "NaN"}, EnvThresholdDB},
 		{"wrong type in file", "[pauses]\nmin_pause_ms = \"x\"\n", nil, "min_pause_ms"},
 		{"unknown pauses key", "[pauses]\nmin_pause = 5\n", nil, "pauses.min_pause"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			loc := filepath.Join(t.TempDir(), "absent.toml")
+			if tc.local != "" {
+				loc = writeLocal(t, tc.local)
+			}
+			_, err := Load([]byte(defaults), loc, func(k string) string { return tc.env[k] })
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to name %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// AC-6: defaults, then the local file, then the environment.
+func TestLoadReviewPrecedence(t *testing.T) {
+	const local = "[review]\nsnap_window_ms = 80\n"
+	env := map[string]string{EnvSnapWindowMS: "0"}
+	tests := []struct {
+		name  string
+		local string
+		env   map[string]string
+		want  int
+	}{
+		{"default", "", nil, 120},
+		{"file", local, nil, 80},
+		{"env over file", local, env, 0},
+		{"env over default", "", map[string]string{EnvSnapWindowMS: "500"}, 500},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			loc := filepath.Join(t.TempDir(), "absent.toml")
+			if tc.local != "" {
+				loc = writeLocal(t, tc.local)
+			}
+			c, err := Load([]byte(defaults), loc, func(k string) string { return tc.env[k] })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Review.SnapWindowMS != tc.want {
+				t.Errorf("got %d, want %d", c.Review.SnapWindowMS, tc.want)
+			}
+		})
+	}
+}
+
+// AC-6: a value outside 0 to 500 stops the start.
+func TestLoadReviewInvalid(t *testing.T) {
+	tests := []struct {
+		name  string
+		local string
+		env   map[string]string
+		want  string
+	}{
+		{"file below range", "[review]\nsnap_window_ms = -1\n", nil, "snap_window_ms"},
+		{"file above range", "[review]\nsnap_window_ms = 501\n", nil, "snap_window_ms"},
+		{"env below range", "", map[string]string{EnvSnapWindowMS: "-1"}, "snap_window_ms"},
+		{"env above range", "", map[string]string{EnvSnapWindowMS: "501"}, "snap_window_ms"},
+		{"env not a number", "", map[string]string{EnvSnapWindowMS: "wide"}, EnvSnapWindowMS},
+		{"unknown review key", "[review]\nsnap = 5\n", nil, "review.snap"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -285,7 +350,7 @@ func TestShippedDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Addr == "" || c.ASR.Provider != "none" || c.Pauses != defaultPauses || c.Render != defaultRender {
+	if c.Addr == "" || c.ASR.Provider != "none" || c.Pauses != defaultPauses || c.Render != defaultRender || c.Review != defaultReview {
 		t.Errorf("got %+v", c)
 	}
 	if c.ASR.Model != "" || c.ASR.Language != "" || c.ASR.Prompt != "" || strings.ContainsAny(c.ASR.Binary, `/\`) {
