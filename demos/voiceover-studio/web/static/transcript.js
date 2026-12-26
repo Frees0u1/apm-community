@@ -2,6 +2,7 @@
 // A unit inside an applied cut has a strike-through. A unit inside a suggestion that
 // is not applied has a dotted underline. A click on a unit asks the preview to move
 // to its time. A drag, or a click and a shift-click, selects units: see "Selection".
+// On a touch screen a long press selects, and a tap sets an end: see "Touch".
 // The button "用作脚本" stores the text as the script.
 //
 // The panel gets transcript.json only after a detection ends, or when the review
@@ -212,9 +213,32 @@
     if (!bar) return;
     bar.hidden = !r;
     if (r) bar.querySelector(".transcript-range").textContent = r.start.toFixed(2) + " - " + r.end.toFixed(2) + " 秒";
+    // On a phone the bar is fixed at the bottom. The page keeps room for it while it shows.
+    // The height comes from the bar that shows, which may be the bar of another panel.
+    var open = document.querySelector(".transcript-actions:not([hidden])");
+    var html = document.documentElement;
+    html.classList.toggle("transcript-bar-open", !!open);
+    if (open) html.style.setProperty("--transcript-bar-h", open.offsetHeight + "px");
+  }
+
+  // reveal scrolls one unit into view. scroll-padding-bottom keeps it above the fixed bar.
+  function reveal(st, i) {
+    var u = st.units[i];
+    if (u && u.node.scrollIntoView) u.node.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  // clearOthers drops the selection of every other panel. The page has one panel for
+  // each recording, and the fixed bars of two panels would sit on top of each other.
+  function clearOthers(root) {
+    document.querySelectorAll(".review").forEach(function (other) {
+      var ost = panels.get(other);
+      if (other !== root && ost && ost.sel) clear(other, ost);
+    });
   }
 
   function select(root, st, a, b) {
+    // Only a touch selection clears the other panels. The mouse path of #63 stays as it was.
+    if (lastTouch) clearOthers(root);
     st.anchor = a;
     st.sel = { lo: Math.min(a, b), hi: Math.max(a, b) };
     paint(root, st);
@@ -255,21 +279,96 @@
     if (ev.detail.ok) clear(root, st);
   });
 
+  // --- Touch -----------------------------------------------------------------
+  // A finger never drags a selection: a vertical move is a scroll. A long press on a
+  // unit starts a selection there. While a selection exists, a tap on a unit sets the
+  // other end, or moves the nearer end when the tap is inside the selection. A tap
+  // outside the transcript clears the selection. A pen counts as a finger.
+  // After a touch the browser also sends a click. The click handler below reads
+  // lastTouch, the type of the last pointer, to tell a tap from a mouse click.
+  var LONG_PRESS_MS = 400;
+  var MOVE_PX = 10;
+  var lastTouch = false;
+  var hold = null;
+  var tap = null; // a touch press that has not moved more than MOVE_PX yet
+
+  function isTouch(ev) {
+    return ev.pointerType === "touch" || ev.pointerType === "pen";
+  }
+
+  function cancelHold() {
+    if (hold) clearTimeout(hold.timer);
+    hold = null;
+  }
+
+  // touchEnd handles a tap on unit idx while a selection exists.
+  function touchEnd(root, st, idx) {
+    var sel = st.sel;
+    if (idx >= sel.lo && idx <= sel.hi) {
+      if (idx - sel.lo <= sel.hi - idx) {
+        st.anchor = sel.hi;
+        sel.lo = idx;
+      } else {
+        st.anchor = sel.lo;
+        sel.hi = idx;
+      }
+      paint(root, st);
+    } else {
+      select(root, st, st.anchor === undefined ? sel.lo : st.anchor, idx);
+    }
+    reveal(st, idx);
+  }
+
+  // A tap outside the transcript clears the selection of every panel. pointerup finds
+  // the tap, not click: iOS Safari sends no click for a tap on an element that is not
+  // clickable, such as plain text or the page background.
+  function clearOutside(target) {
+    document.querySelectorAll(".review").forEach(function (root) {
+      var st = panels.get(root);
+      var box = root.querySelector(".transcript");
+      if (st && st.sel && box && !box.contains(target)) clear(root, st);
+    });
+  }
+
+  document.addEventListener("contextmenu", function (ev) {
+    if (ev.target.closest && ev.target.closest(".transcript-unit")) ev.preventDefault();
+  });
+
+  document.addEventListener("keydown", function () { lastTouch = false; }, true);
+
   var DRAG_PX = 3;
   var press = null;
 
   document.addEventListener("pointerdown", function (ev) {
     press = null;
+    cancelHold();
+    lastTouch = isTouch(ev);
+    tap = lastTouch ? { x: ev.clientX, y: ev.clientY } : null;
     if (ev.button !== 0 || !ev.target.closest) return;
     var root = ev.target.closest(".review");
     if (!root) return;
     var st = state(root);
     var i = indexOf(st, ev.target);
+    // A new press ends the guard of the last long press, if its click never came.
+    st.noClick = false;
+    if (lastTouch) {
+      if (i < 0) return;
+      hold = { st: st, x: ev.clientX, y: ev.clientY, timer: setTimeout(function () {
+        hold = null;
+        select(root, st, i, i);
+        reveal(st, i);
+        // The click after the long press must not seek.
+        st.noClick = true;
+      }, LONG_PRESS_MS) };
+      return;
+    }
     if (i < 0 || ev.shiftKey) return;
     press = { root: root, st: st, from: i, x: ev.clientX, y: ev.clientY, dragged: false };
   }, true);
 
   document.addEventListener("pointermove", function (ev) {
+    if (hold && Math.hypot(ev.clientX - hold.x, ev.clientY - hold.y) > MOVE_PX) cancelHold();
+    if (tap && Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) > MOVE_PX) tap = null;
     if (!press) return;
     var over = document.elementFromPoint(ev.clientX, ev.clientY);
     var i = indexOf(press.st, over);
@@ -277,7 +376,20 @@
     if (press.dragged && i >= 0) select(press.root, press.st, press.from, i);
   }, true);
 
+  document.addEventListener("pointercancel", function () {
+    cancelHold();
+    tap = null;
+  }, true);
+
   document.addEventListener("pointerup", function (ev) {
+    cancelHold();
+    var tapped = tap && isTouch(ev);
+    tap = null;
+    if (tapped && ev.target.closest) clearOutside(ev.target);
+    var box = isTouch(ev) && ev.target.closest ? ev.target.closest(".review") : null;
+    var held = box && panels.get(box);
+    // The click comes right after the pointer goes up. Keep the flag for a short time.
+    if (held && held.noClick) setTimeout(function () { held.noClick = false; }, 500);
     var p = press;
     press = null;
     if (!p || !p.dragged) return;
@@ -310,6 +422,7 @@
     if (unit) {
       var idx = indexOf(st, unit);
       if (idx < 0 || st.noClick) return;
+      if (lastTouch && st.sel) return touchEnd(root, st, idx);
       if (ev.shiftKey) {
         select(root, st, st.anchor === undefined ? idx : st.anchor, idx);
         var text = root.querySelector(".transcript-text");

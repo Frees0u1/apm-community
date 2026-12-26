@@ -194,9 +194,9 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .transcript-text { max-height: 10rem; overflow-y: auto; padding: 0.5rem 0.65rem; border: 1px solid #e3e3e3; border-radius: 6px; background: #fff; line-height: 1.8; }
 .transcript-text:empty { display: none; }
 .transcript-unit { display: inline; margin: 0; padding: 0 0.1em; border: 0; border-radius: 3px; background: none; color: inherit; font: inherit; cursor: pointer; }
-.transcript-unit:hover { background: rgba(59, 130, 246, 0.15); }
+@media (hover: hover) { .transcript-unit:hover { background: rgba(59, 130, 246, 0.15); } }
 .transcript-unit.transcript-cut { text-decoration: line-through; color: #8a8f98; }
-.transcript-unit { user-select: none; -webkit-user-select: none; transition: background-color 0.12s ease-out; }
+.transcript-unit { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; transition: background-color 0.12s ease-out; }
 .transcript-unit.transcript-selected { background: rgba(37, 99, 235, 0.25); }
 .transcript-unit.transcript-suggested { text-decoration: underline dotted; text-decoration-color: rgb(124, 58, 237); text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
 .transcript-unit.transcript-cut.transcript-suggested { text-decoration: line-through; }
@@ -205,6 +205,10 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .transcript-actions[hidden] { display: none; }
 .transcript-range { margin-right: 0.25rem; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .transcript-unit { transition: none; } }
+@keyframes bar-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
 .transcript-note { margin: 0.25rem 0; }
 .review-list { list-style: none; margin: 0.75rem 0 0; padding: 0; font-size: 0.9rem; font-variant-numeric: tabular-nums; border: 1px solid #e3e3e3; border-radius: 8px; background: #fff; overflow: hidden; }
 .review-list:empty { display: none; }
@@ -273,6 +277,19 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
   .rec-head audio, .render-out audio { max-width: 100%; }
   .preview-pos { margin-left: 0; flex: 1 1 100%; }
   .btn-link { flex: 1 1 8rem; text-align: center; }
+  /* Phone: the transcript is easy to hit, and its action bar is fixed at the bottom. */
+  .transcript-text { font-size: 18px; line-height: 2; max-height: 14rem; }
+  .transcript-unit { padding: 0 0.15em; }
+  .transcript-actions {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; margin: 0;
+    padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom));
+    background: #fff; border-top: 1px solid #d8d8d8; box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.08);
+    animation: bar-in 0.16s ease-out;
+  }
+  .transcript-range { flex: 1 1 100%; margin: 0; }
+  .transcript-actions button { flex: 1 1 0; min-width: 44px; min-height: 44px; padding-left: 0.25rem; padding-right: 0.25rem; white-space: nowrap; touch-action: manipulation; }
+  html.transcript-bar-open { scroll-padding-bottom: calc(var(--transcript-bar-h, 7rem) + 0.5rem); }
+  html.transcript-bar-open body { padding-bottom: calc(var(--transcript-bar-h, 7rem) + 0.5rem); }
 }
 @keyframes polish-in {
   from { opacity: 0; transform: translateY(-4px); }
@@ -284,6 +301,7 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
   #rec-toggle[data-state="recording"] { animation: none; }
   .teleprompter { transition: none; }
   .pauses-result { animation: none; }
+  .transcript-actions { animation: none; }
   .render-card { animation: none; }
   .render-busy.htmx-request::after { animation: none; content: "..."; width: auto; }
   .pauses-bar::-webkit-progress-value, .pauses-bar::-moz-progress-bar { transition: none; }

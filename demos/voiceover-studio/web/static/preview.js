@@ -331,6 +331,10 @@
   }
 
   function ensureContext() {
+    // On iOS 17 and later, "playback" makes the sound ignore the silent switch.
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = "playback";
+    } catch (e) { /* a browser without the setting plays as before */ }
     if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
     return ctx;
   }
