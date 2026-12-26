@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"voiceover-studio/internal/align"
 	"voiceover-studio/internal/edl"
 	"voiceover-studio/internal/provider"
 )
@@ -26,7 +27,7 @@ func (e *env) replacePost(pid, rid, body string) *httptest.ResponseRecorder {
 	return e.do(req)
 }
 
-// seedTranscript stores a transcript with the units and an EDL, and returns the ids.
+// seedTranscript stores a transcript with the units, and an EDL.
 func seedTranscript(t *testing.T, e *env, pid, rid string, units []provider.Word) {
 	t.Helper()
 	saveEDL(t, e, pid, rid, fakeEDL())
@@ -139,8 +140,6 @@ func unitsOf(texts ...string) []provider.Word {
 
 // AC-4: with all, every other run with the same text is replaced.
 func TestReplaceTranscriptAll(t *testing.T) {
-	// A glossary hook call is checked through its effect on the reply only: the
-	// hook does nothing yet.
 	tests := []struct {
 		name       string
 		units      []string
@@ -163,6 +162,8 @@ func TestReplaceTranscriptAll(t *testing.T) {
 			e := newEnv(t)
 			pid, rid := e.recording(t)
 			seedTranscript(t, e, pid, rid, unitsOf(tc.units...))
+			var calls [][2]string
+			e.srv.glossary = func(_, old, new string) { calls = append(calls, [2]string{old, new}) }
 			body, _ := json.Marshal(map[string]any{"start": tc.start, "end": tc.end, "text": tc.text, "all": tc.all})
 			rec := e.replacePost(pid, rid, string(body))
 			if rec.Code != http.StatusOK {
@@ -171,6 +172,17 @@ func TestReplaceTranscriptAll(t *testing.T) {
 			got := readTranscript(t, e, pid, rid)
 			if !reflect.DeepEqual(texts(got.Units), tc.want) {
 				t.Fatalf("units = %q, want %q", texts(got.Units), tc.want)
+			}
+			// The glossary hook runs once with (old, new) when all is set, never otherwise.
+			if !tc.all && len(calls) != 0 {
+				t.Errorf("hook calls without all: %v", calls)
+			}
+			if tc.all {
+				old := align.JoinText(unitsOf(tc.units...)[tc.start:tc.end])
+				newText := align.JoinText(spread(0, 1, provider.SplitText(tc.text)))
+				if !reflect.DeepEqual(calls, [][2]string{{old, newText}}) {
+					t.Errorf("hook calls = %v, want one (%q, %q)", calls, old, newText)
+				}
 			}
 			// Times never go back.
 			for i := 1; i < len(got.Units); i++ {

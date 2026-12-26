@@ -78,8 +78,12 @@ func sameTexts(units []provider.Word, parts []string) bool {
 
 // recordGlossary is called once for each replacement that has all set, with the
 // old and the new text. It does nothing yet: the glossary of a project fills it
-// in later.
-func (s *Server) recordGlossary(pid, old, new string) {}
+// in later. Until then it does nothing unless a test sets s.glossary.
+func (s *Server) recordGlossary(pid, old, new string) {
+	if s.glossary != nil {
+		s.glossary(pid, old, new)
+	}
+}
 
 // replaceTranscript replaces a run of units of transcript.json with the units of
 // a text. The new units share the time range of the old run. With all, it also

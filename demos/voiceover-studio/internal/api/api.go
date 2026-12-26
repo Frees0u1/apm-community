@@ -71,6 +71,8 @@ type Server struct {
 	renders        renderGroup
 	renderSlot     chan struct{}
 	renderTimeout  time.Duration
+
+	glossary func(pid, old, new string) // nil: no glossary yet; set by a test to see the calls
 }
 
 // New builds a Server from an FS that holds templates/ and static/. It makes
