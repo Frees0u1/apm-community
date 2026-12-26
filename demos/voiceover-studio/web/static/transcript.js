@@ -237,7 +237,8 @@
   }
 
   function select(root, st, a, b) {
-    clearOthers(root);
+    // Only a touch selection clears the other panels. The mouse path of #63 stays as it was.
+    if (lastTouch) clearOthers(root);
     st.anchor = a;
     st.sel = { lo: Math.min(a, b), hi: Math.max(a, b) };
     paint(root, st);
