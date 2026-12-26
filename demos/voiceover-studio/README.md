@@ -37,7 +37,7 @@ The server runs as a user that is not root. It listens on `0.0.0.0:8080` inside 
 
 **Level 1 (whisper.cpp).** The image holds no model file.
 
-1. Make the folder `models` in this folder. Put a model file in it, for example `ggml-base.bin`. Compose mounts the folder read-only at `/models`.
+1. Make the folder `models` in this folder with `mkdir models`. Do this before the first `docker compose up`. If the folder does not exist, a Linux engine makes it as root, and you cannot copy a file into it. Put a model file in the folder, for example `ggml-base.bin`. Compose mounts the folder read-only at `/models`.
 2. Make a file named `.env` in this folder with these lines:
 
 ```text
@@ -48,7 +48,9 @@ VOICEOVER_STUDIO_ASR_LANGUAGE=en
 
 3. Run `docker compose up -d`. Compose reads `.env` and recreates the container.
 
-Git ignores `models/` and `.env`. The language line is optional.
+Git ignores `models/` and `.env`. The language line is optional. You can set the same values in a mounted `config.local.toml` instead of `.env`.
+
+On an x86-64 host, the `whisper-cli` in the image needs a CPU with AVX2. Without AVX2, level 1 stops on the first transcription. Level 0 does not use `whisper-cli`. On Apple Silicon (arm64) this does not apply.
 
 **Level 2 (LLM).** `compose.yaml` sets `VOICEOVER_STUDIO_LLM_BASE_URL` to `http://host.docker.internal:11434/v1` and maps `host.docker.internal` to the host. Start [Ollama](https://ollama.com) on the host. Open `/settings`. The state must be "available". OrbStack and Docker Desktop reach services on the host loopback interface. On a plain Linux engine, Ollama must listen on an interface that the Docker bridge can reach. Set `OLLAMA_HOST=0.0.0.0:11434` for Ollama before you start it. That setting also opens Ollama to your network, so limit it with a firewall.
 

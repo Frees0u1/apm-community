@@ -9,6 +9,7 @@ services:
     volumes:
       - data:/data
       # Put whisper.cpp model files in ./models (level 1).
+      # Run "mkdir models" before the first start. Otherwise a Linux engine makes the folder as root.
       - ./models:/models:ro
       # Optional. Make config.local.toml first, then remove the "#".
       # If the file is missing, Docker makes a folder in its place and the server stops.
@@ -18,8 +19,9 @@ services:
     environment:
       # Ollama on the host (level 2).
       VOICEOVER_STUDIO_LLM_BASE_URL: http://host.docker.internal:11434/v1
-      # Level 1. Set these in the shell or in a .env file. An empty value keeps the default.
-      VOICEOVER_STUDIO_ASR_PROVIDER: ${VOICEOVER_STUDIO_ASR_PROVIDER:-none}
+      # Level 1. Set these in the shell or in a .env file. An empty value keeps the default,
+      # so a mounted config.local.toml can set the same values.
+      VOICEOVER_STUDIO_ASR_PROVIDER: ${VOICEOVER_STUDIO_ASR_PROVIDER:-}
       VOICEOVER_STUDIO_ASR_MODEL: ${VOICEOVER_STUDIO_ASR_MODEL:-}
       VOICEOVER_STUDIO_ASR_LANGUAGE: ${VOICEOVER_STUDIO_ASR_LANGUAGE:-}
     restart: unless-stopped

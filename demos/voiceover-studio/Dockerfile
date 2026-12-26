@@ -9,7 +9,9 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends cmake \
     && rm -rf /var/lib/apt/lists/*
 
-# whisper-cli: a static ggml build for a generic CPU, without OpenMP.
+# whisper-cli: a static ggml build, without OpenMP. GGML_NATIVE=OFF stops the build
+# from using the CPU of the build host. On x86-64, ggml still enables AVX2, so the
+# image needs a CPU with AVX2 (the README says this).
 RUN git clone --depth 1 --branch "${WHISPER_CPP_TAG}" \
         https://github.com/ggml-org/whisper.cpp /src/whisper.cpp \
     && cmake -S /src/whisper.cpp -B /src/whisper.cpp/build \
