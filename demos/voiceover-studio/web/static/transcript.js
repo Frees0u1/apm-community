@@ -18,9 +18,19 @@
   var panels = new WeakMap();
   var nextId = 0; // the id of the last edit request, so a result matches its request
 
-  // Characters that run together with no space: CJK text and full-width punctuation.
-  // The rule matches JoinText in internal/align/join.go.
-  var CJK_SIDE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\u3000-\u303f\uff00-\uffef\u2018-\u201d\u2026]/;
+  // Characters that run together with no space: a Han, Hiragana, Katakana or Hangul
+  // character, or punctuation outside ASCII. This is cjkSide in internal/align/join.go.
+  // The rule must stay equal to it: the "old" text of a replacement is compared with the
+  // JoinText of the server, and a different space gives 409 on every try.
+  var CJK_SIDE = /^(?:[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|(?![\x00-\x7f])\p{P})$/u;
+
+  // joinGap tells whether JoinText puts a space between the units prev and next.
+  // It reads the last and the first character by code point, not by UTF-16 unit.
+  function joinGap(prev, next) {
+    var last = Array.from(prev).pop();
+    var first = Array.from(next)[0];
+    return !(CJK_SIDE.test(last) && CJK_SIDE.test(first));
+  }
 
   function el(tag, text, cls) {
     var e = document.createElement(tag);
@@ -112,7 +122,7 @@
     var prev = "";
     data.units.forEach(function (u, idx) {
       if (!u.text) return;
-      if (prev && !(CJK_SIDE.test(prev.slice(-1)) && CJK_SIDE.test(u.text.charAt(0)))) {
+      if (prev && joinGap(prev, u.text)) {
         p.text.appendChild(document.createTextNode(" "));
       }
       var node = el("button", u.text, "transcript-unit");
@@ -401,7 +411,7 @@
     var prev = "";
     units.forEach(function (u) {
       if (!u.text) return;
-      if (prev && !(CJK_SIDE.test(prev.slice(-1)) && CJK_SIDE.test(u.text.charAt(0)))) out += " ";
+      if (prev && joinGap(prev, u.text)) out += " ";
       out += u.text;
       prev = u.text;
     });
@@ -432,7 +442,7 @@
     var last = st.sel && st.units[st.sel.hi];
     if (!p || !first || !last) return;
     var old = joinServer(st.server.slice(first.idx, last.idx + 1));
-    st.rep = { lo: st.sel.lo, hi: st.sel.hi, start: first.idx, end: last.idx + 1, old: old, busy: false };
+    st.rep = { lo: st.sel.lo, hi: st.sel.hi, start: first.idx, end: last.idx + 1, old: old, busy: false, menu: st.menu };
     p.input.value = old;
     p.all.checked = false;
     p.save.disabled = false;
@@ -447,8 +457,12 @@
     paint(root, st);
   }
 
-  function closeReplace(root, st) {
+  // closeReplace closes the field. With backToMenu (取消 and Escape), the selection stays
+  // and a touch selection gets its menu back. Any other close comes from a new or a cleared
+  // selection, and select() or clear() has set the menu for it already.
+  function closeReplace(root, st, backToMenu) {
     if (!st.rep) return;
+    var menu = st.rep.menu;
     st.rep = null;
     var p = replaceParts(root);
     if (!p) return;
@@ -459,6 +473,10 @@
     if (p.field.contains(document.activeElement)) {
       var text = root.querySelector(".transcript-text");
       if (text) text.focus({ preventScroll: true });
+    }
+    if (backToMenu && st.sel) {
+      st.menu = menu;
+      paint(root, st);
     }
   }
 
@@ -540,7 +558,7 @@
       // Escape closes the field of the panel that has the focus, or any open field.
       document.querySelectorAll(".review").forEach(function (root) {
         var st = panels.get(root);
-        if (st && st.rep) closeReplace(root, st);
+        if (st && st.rep) closeReplace(root, st, true);
       });
       return;
     }
@@ -724,7 +742,7 @@
     }
     if (t.closest(".transcript-replace-selected")) return openReplace(root, st);
     if (t.closest(".transcript-replace-save")) return saveReplace(root, st);
-    if (t.closest(".transcript-replace-cancel")) return closeReplace(root, st);
+    if (t.closest(".transcript-replace-cancel")) return closeReplace(root, st, true);
     if (t.closest(".transcript-cut-selected")) return act(root, st, "cut");
     if (t.closest(".transcript-restore-selected")) return act(root, st, "restore");
     if (t.closest(".transcript-audition-selected")) return act(root, st, "audition");

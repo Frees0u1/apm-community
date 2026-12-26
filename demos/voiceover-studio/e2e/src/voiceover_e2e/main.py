@@ -568,6 +568,84 @@ class Check:
 
         self._replace_flow(p, self.context, root, open_field, shot, tap=False)
 
+    def transcript_replace_index(self) -> None:
+        """A transcript with an empty unit: the request names server indices, and old joins like Go.
+
+        The page gets a transcript from a route. It has an empty unit before hello, and
+        two CJK units that end and start with the punctuation that Go cjkSide counts
+        ("——", U+2014). The panel hides the empty unit, so a shown position is one less
+        than the server index. The replace request is answered by the route too, so the
+        stored transcript does not change. The step checks the body of each request.
+        """
+        p = self.page
+        p.set_viewport_size({"width": WIDE, "height": 900})
+        root = p.locator(".review").first
+        units = root.locator(".transcript-unit")
+        bar = root.locator(".transcript-actions")
+        field = root.locator(".transcript-replace")
+        words = [
+            ("", 0.0, 0.0),
+            ("hello", 0.0, 0.5),
+            ("world", 0.6, 1.0),
+            ("你好——", 1.1, 1.4),
+            ("我们", 1.4, 1.8),
+        ]
+        fake = {
+            "units": [{"text": t, "start": s, "end": e} for t, s, e in words],
+            "text": "hello world 你好——我们",
+        }
+        sent: list[dict] = []
+
+        def transcript(route) -> None:
+            route.fulfill(json=fake)
+
+        def replace(route) -> None:
+            sent.append(route.request.post_data_json)
+            route.fulfill(json=fake)
+
+        p.route("**/transcript.json", transcript)
+        p.route("**/transcript/replace", replace)
+        try:
+            p.reload()
+            root.locator(".review-open").click()
+            expect(units).to_have_count(4)
+            expect(root.locator(".transcript-text")).to_have_text("hello world 你好——我们")
+
+            def select(first: int, last: int) -> None:
+                if bar.is_visible():
+                    root.locator(".transcript-cancel").click()
+                    expect(bar).to_be_hidden()
+                units.nth(first).click()
+                units.nth(last).click(modifiers=["Shift"])
+                root.locator(".transcript-replace-selected").click()
+                expect(field).to_be_visible()
+
+            def save(want: dict) -> None:
+                before = len(sent)
+                root.locator(".transcript-replace-save").click()
+                expect(field).to_be_hidden()
+                if len(sent) != before + 1 or sent[-1] != want:
+                    raise StepError(f"保存 sent {sent[before:]!r}, want {want!r}")
+
+            # The first shown unit is server unit 1.
+            select(0, 0)
+            save({"start": 1, "end": 2, "text": "hello", "all": False, "old": "hello"})
+            # Two CJK units join with no space, also next to the dash.
+            select(2, 3)
+            expect(field.locator(".transcript-replace-input")).to_have_value("你好——我们")
+            save({"start": 3, "end": 5, "text": "你好——我们", "all": False, "old": "你好——我们"})
+            # A range over the empty unit's neighbour keeps the space between the words.
+            select(0, 1)
+            expect(field.locator(".transcript-replace-input")).to_have_value("hello world")
+            save({"start": 1, "end": 3, "text": "hello world", "all": False, "old": "hello world"})
+        finally:
+            p.unroute("**/transcript.json", transcript)
+            p.unroute("**/transcript/replace", replace)
+        # Leave the panel as the later steps expect it.
+        p.reload()
+        root.locator(".review-open").click()
+        expect(units).to_have_count(2)
+
     def _replace_flow(self, p: Page, ctx, root, open_field, shot, tap: bool, phone=None) -> None:
         """Replace hello with hi through the field, check the panel, the file and the script.
 
@@ -639,6 +717,10 @@ class Check:
         expect(field).to_be_hidden()
         if stored() != "hello world":
             raise StepError("取消 changed the stored transcript")
+        # On a phone the selection stays after 取消, and its menu comes back (#68).
+        if tap:
+            expect(root.locator(".transcript-menu")).to_be_visible()
+            expect(units.nth(0)).to_have_class(re.compile(r"transcript-selected"))
 
         # A stale panel: the text changes on the server while the field is open.
         open_field()
@@ -1441,6 +1523,7 @@ class Check:
             ("transcript: show, seek, use as script", self.transcript),
             ("transcript: select, cut, restore", self.transcript_select),
             ("transcript: replace on desktop", self.transcript_replace),
+            ("transcript: replace with an empty unit", self.transcript_replace_index),
             ("transcript: phone menu in Chromium", self.transcript_phone),
             ("transcript: phone menu in WebKit", self.transcript_phone_webkit),
             ("render", self.render),
