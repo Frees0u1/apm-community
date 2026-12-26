@@ -313,7 +313,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "存储失败", http.StatusInternalServerError)
 		return
 	}
-	fail :=func(code int, msg string) {
+	fail := func(code int, msg string) {
 		os.RemoveAll(dir)
 		http.Error(w, msg, code)
 	}

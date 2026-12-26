@@ -83,8 +83,27 @@ func TestSaveScriptRedirectsWithoutHTMX(t *testing.T) {
 	}
 }
 
+// An htmx 2 page swaps a 4xx reply into #script-status only when polish.js
+// allows it. The reply must also carry a message the page can show.
+func TestSaveScriptErrorIsShownByHTMX(t *testing.T) {
+	e := newEnv(t)
+	id := e.newProject(t, "A")
+	big := strings.Repeat("a", maxScript+1)
+	rec := e.postHTMX("/projects/"+id+"/script", url.Values{"script": {big}})
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if strings.TrimSpace(rec.Body.String()) == "" {
+		t.Error("error reply has no body")
+	}
+	js := e.get("/static/polish.js").Body.String()
+	if !strings.Contains(js, `"script-status"`) || !strings.Contains(js, "shouldSwap") {
+		t.Error("polish.js does not swap error replies into #script-status")
+	}
+}
+
 func TestPolishAcceptRedirectsWithoutHTMX(t *testing.T) {
-	e, id := polishEnv(t, &provider.FakeLLM{},"Original text.")
+	e, id := polishEnv(t, &provider.FakeLLM{}, "Original text.")
 	rec := e.postForm("/projects/"+id+"/polish/accept", url.Values{"script": {"Polished text."}})
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d", rec.Code)

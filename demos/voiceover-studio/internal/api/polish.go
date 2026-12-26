@@ -125,5 +125,5 @@ func (s *Server) polishAccept(w http.ResponseWriter, r *http.Request) {
 	if redirectUnlessHTMX(w, r) {
 		return
 	}
-	s.render(w, "polish-accepted",polishView{Polished: script})
+	s.render(w, "polish-accepted", polishView{Polished: script})
 }

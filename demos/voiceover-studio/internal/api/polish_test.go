@@ -265,7 +265,7 @@ func TestPolishEscapesOutput(t *testing.T) {
 	if !strings.Contains(body, "&lt;script&gt;alert(1)&lt;/script&gt;") {
 		t.Errorf("escaped output missing: %s", body)
 	}
-	acc := e.postHTMX("/projects/"+id+"/polish/accept",url.Values{"script": {"<script>alert(1)</script>"}})
+	acc := e.postHTMX("/projects/"+id+"/polish/accept", url.Values{"script": {"<script>alert(1)</script>"}})
 	if strings.Contains(acc.Body.String(), "<script>alert") {
 		t.Errorf("accept reply holds raw markup: %s", acc.Body)
 	}

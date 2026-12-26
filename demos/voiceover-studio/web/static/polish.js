@@ -1,5 +1,6 @@
 // Script polish: the Reject button clears the panel in the browser and sends no
-// request. Error replies (4xx, 5xx) hold a message, so htmx must swap them in.
+// request. Error replies (4xx, 5xx) hold a message, so htmx must swap them in
+// (for the polish panel and for the script save status).
 // After Accept, the editor keeps its element and gets the new value, so the
 // teleprompter (which listens on that element) follows the change.
 (function () {
@@ -11,7 +12,10 @@
   });
   document.body.addEventListener("htmx:beforeSwap", function (e) {
     var target = e.detail.target;
-    if (target && target.id === "polish-panel" && e.detail.xhr.status >= 400) {
+    // #script-status is the save form's target: an error reply must replace
+    // the old 已保存, or the user believes the new text was saved.
+    var showsErrors = target && (target.id === "polish-panel" || target.id === "script-status");
+    if (showsErrors && e.detail.xhr.status >= 400) {
       e.detail.shouldSwap = true;
       e.detail.isError = false;
     }
