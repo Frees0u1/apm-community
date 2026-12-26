@@ -35,14 +35,14 @@
     running = true;
     pos = view.scrollTop;
     last = performance.now();
-    toggle.textContent = "Pause";
+    toggle.textContent = "暂停";
     view.classList.add("running");
     requestAnimationFrame(frame);
   }
 
   function stop() {
     running = false;
-    toggle.textContent = "Start";
+    toggle.textContent = "开始";
     view.classList.remove("running");
   }
 

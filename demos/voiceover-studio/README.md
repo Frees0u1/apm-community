@@ -52,23 +52,44 @@ Git ignores `models/` and `.env`. The language line is optional. You can set the
 
 On an x86-64 host, the `whisper-cli` in the image needs a CPU with AVX2. Without AVX2, level 1 stops on the first transcription. Level 0 does not use `whisper-cli`. On Apple Silicon (arm64) this does not apply.
 
-**Level 2 (LLM).** `compose.yaml` sets `VOICEOVER_STUDIO_LLM_BASE_URL` to `http://host.docker.internal:11434/v1` and maps `host.docker.internal` to the host. Start [Ollama](https://ollama.com) on the host. Open `/settings`. The state must be "available". OrbStack and Docker Desktop reach services on the host loopback interface. On a plain Linux engine, Ollama must listen on an interface that the Docker bridge can reach. Set `OLLAMA_HOST=0.0.0.0:11434` for Ollama before you start it. That setting also opens Ollama to your network, so limit it with a firewall.
+**Level 2 (LLM).** `compose.yaml` sets `VOICEOVER_STUDIO_LLM_BASE_URL` to `http://host.docker.internal:11434/v1` and maps `host.docker.internal` to the host. Start [Ollama](https://ollama.com) on the host. Open `/settings`. The state must be "可用" (available). OrbStack and Docker Desktop reach services on the host loopback interface. On a plain Linux engine, Ollama must listen on an interface that the Docker bridge can reach. Set `OLLAMA_HOST=0.0.0.0:11434` for Ollama before you start it. That setting also opens Ollama to your network, so limit it with a firewall.
 
 **Optional `config.local.toml`.** Make the file in this folder first. Then remove the `#` from the `config.local.toml` line in `compose.yaml`. Compose mounts the file read-only at `/app/config.local.toml`. Do not mount a file that does not exist: Docker makes a folder in its place and the server stops at start. Environment variables from Compose override this file.
+
+## Page language
+
+All pages, page messages and server messages are in Simplified Chinese. This document stays in English and names each button with its Chinese label. This table gives the English meaning of each label:
+
+| Label | Meaning |
+|---|---|
+| **保存脚本** | Save script |
+| **润色脚本** | Polish script |
+| **开始** / **暂停** | Start / Pause (teleprompter) |
+| **回到顶部** | Top (teleprompter) |
+| **录音** / **停止** | Record / Stop |
+| **查找停顿** | Find pauses |
+| **审阅** | Review |
+| **剪切所选** | Cut selection |
+| **接受** / **拒绝** | Accept / Reject |
+| **试听前后** | Play around |
+| **播放** / **停止** | Play / Stop (preview) |
+| **原声** / **处理后** | Source / Cleaned |
+| **渲染** | Render |
+| **下载 WAV** / **下载 MP3** | Download WAV / Download MP3 |
 
 ## Record
 
 1. Make a project on the start page. Open the project.
-2. Write the script. Select **Save script**.
-3. Use the teleprompter. Select **Start** to scroll the script. Select **Pause** to stop. Set the speed and the font size with the sliders. Select **Top** to go back to the start.
-4. Select **Record**. The browser asks for permission to use the microphone. Read the script.
-5. Select **Stop**. The page uploads the recording. The server converts it. The recording appears in the list with an audio player for the master file.
+2. Write the script. Select **保存脚本**.
+3. Use the teleprompter. Select **开始** to scroll the script. Select **暂停** to stop. Set the speed and the font size with the sliders. Select **回到顶部** to go back to the start.
+4. Select **录音**. The browser asks for permission to use the microphone. Read the script.
+5. Select **停止**. The page uploads the recording. The server converts it. The recording appears in the list with an audio player for the master file.
 
 Chrome and Firefox record webm/opus. Safari records mp4/aac. The server accepts both.
 
 ## Find pauses
 
-6. Select **Find pauses** below a recording. The server starts a background job. A progress bar shows the progress.
+6. Select **查找停顿** below a recording. The server starts a background job. A progress bar shows the progress.
 7. When the job ends, the page shows a summary. The summary gives the number of segments, the seconds removed, the duration before and after, and the number of filler suggestions. A list shows each segment.
 
 The job finds silences in `master.wav` with `ffmpeg` (`silencedetect`). It writes the result as `edl.json` next to the master file. The job never changes `master.wav` or the original.
@@ -126,8 +147,8 @@ The server changes `edl.json` under one lock for each recording. The detection j
 
 Each recording on the project page has a review panel. To use it:
 
-1. Select **Find pauses** and wait for the result. The panel opens when the detection ends.
-2. To open the panel later, select **Review**. The page loads the waveform only then, so a page with many recordings stays fast. If the recording has no `edl.json`, the panel shows a hint and no regions.
+1. Select **查找停顿** and wait for the result. The panel opens when the detection ends.
+2. To open the panel later, select **审阅**. The page loads the waveform only then, so a page with many recordings stays fast. If the recording has no `edl.json`, the panel shows a hint and no regions.
 3. Read the colors. Each segment is a region on the waveform and a row in the list below it:
 
 | Color | Meaning |
@@ -140,8 +161,8 @@ Each recording on the project page has a review panel. To use it:
 
 An accepted segment has the color of its action.
 
-4. Select **Accept** or **Reject** in a row. The page sends the `index`, `start`, `end` and `decision` of the segment, as it read them from the last EDL reply.
-5. To cut a range, drag on the waveform. Then select **Cut selection**. The page sends the `start` and `end` of the range as a manual cut. A new drag replaces the old selection. You cannot drag or resize an existing region.
+4. Select **接受** or **拒绝** in a row. The page sends the `index`, `start`, `end` and `decision` of the segment, as it read them from the last EDL reply.
+5. To cut a range, drag on the waveform. Then select **剪切所选**. The page sends the `start` and `end` of the range as a manual cut. A new drag replaces the old selection. You cannot drag or resize an existing region.
 
 After each reply, the panel redraws from the EDL in the reply. When you open the panel after a page reload, it shows the saved decisions and manual cuts.
 
@@ -151,9 +172,9 @@ If the server replies with status 409, the panel shows the message from the serv
 
 The review panel plays the cleaned result at once. It needs no render and makes no request for a change.
 
-1. Select **Play**. The first time, the page loads `master.wav` and decodes it in the browser. This is the only network read. A later play, decision or cut makes no request.
-2. Select **Source** or **Cleaned** to switch between the original and the cleaned audio. The play position stays at the same point of the speech. The page maps the position with the same rules as the render.
-3. Select **Play around** in a row to hear 2 s before and 2 s after that segment, in the current mode. The window stops at the start and end of the audio.
+1. Select **播放**. The first time, the page loads `master.wav` and decodes it in the browser. This is the only network read. A later play, decision or cut makes no request.
+2. Select **原声** or **处理后** to switch between the original and the cleaned audio. The play position stays at the same point of the speech. The page maps the position with the same rules as the render.
+3. Select **试听前后** in a row to hear 2 s before and 2 s after that segment, in the current mode. The window stops at the start and end of the audio.
 4. Accept, reject or cut a segment while the preview plays. The preview starts again from the same point with the new cuts.
 
 The preview uses the same rule as the render to choose the removed parts. A rejected segment stays in the audio. A suggestion with no decision stays in the audio. Each cut has a short linear fade out and fade in. Its length is `render.crossfade_ms`. The render crosses the two sides of a cut, so the preview is close to the render but not identical. Use the real render for the final check.
@@ -178,7 +199,7 @@ language = "en"
 
 If `asr.provider` is `whisper_cpp` and `asr.model` is empty, the server stops at start.
 
-Then select **Find pauses**. The job runs in two stages. The first half of the progress bar is the pause stage. The second half is the speech stage. The speech stage works like this:
+Then select **查找停顿**. The job runs in two stages. The first half of the progress bar is the pause stage. The second half is the speech stage. The speech stage works like this:
 
 1. `ffmpeg` converts `master.wav` to a temporary 16 kHz mono WAV file.
 2. `whisper-cli` runs with `-oj -ml 1`: JSON output, one token for each segment. The option `-sow` is not used, because it splits only on spaces and Chinese speech would come back as one segment. The server joins the tokens into timed units and reads the times from the JSON. A token with a leading space starts a new unit. A Chinese, Japanese or Korean token also starts a new unit. A letter or digit after a Chinese, Japanese or Korean character starts a new unit, so `用Python` gives two units. Any other token continues the current unit, so `demo` and `.` give `demo.`. Whisper can split one UTF-8 character over two or more segments. The server joins these segments first and then applies the rules to the whole character. A unit spans from its first segment to its last. The server drops bytes that never form a valid character. A marker such as `[BLANK_AUDIO]` or `(music)` is dropped, also when whisper writes it as several tokens.
@@ -202,9 +223,9 @@ The test is skipped when `VOICEOVER_STUDIO_ASR_MODEL` or `VOICEOVER_STUDIO_ASR_S
 
 ## Render and download
 
-8. Select **Find pauses** first. The render needs the `edl.json` file. Without it, the page shows "Find pauses first".
-9. Select **Render** below the recording. The button is disabled and a busy text shows while the server works.
-10. When the render ends, the page shows an audio player, the duration before and after the cuts, and the links **Download WAV** and **Download MP3**.
+8. Select **查找停顿** first. The render needs the `edl.json` file. Without it, the page shows a message that asks you to find pauses first.
+9. Select **渲染** below the recording. The button is disabled and a busy text shows while the server works.
+10. When the render ends, the page shows an audio player, the duration before and after the cuts, and the links **下载 WAV** and **下载 MP3**.
 
 The server renders `master.wav` with `ffmpeg`:
 
@@ -320,7 +341,7 @@ The helper `provider.CompleteJSON` decodes the answer into a typed struct. It re
 
 ## Settings page
 
-Open `http://127.0.0.1:8080/settings`. The page shows the providers, the `base_url` and the connection state of the LLM server. If the server answers, the page lists its models. If the server does not answer, the page shows "not available".
+Open `http://127.0.0.1:8080/settings`. The page shows the providers, the `base_url` and the connection state of the LLM server. If the server answers, the page lists its models. If the server does not answer, the page shows "不可用" (not available).
 
 The page asks `GET {root}/api/tags` first. `{root}` is `base_url` without the `/v1` ending. If that call fails, the page asks `GET {base_url}/models`. The server probes only when you open the page. The start page never probes.
 
@@ -330,7 +351,7 @@ Level 2 uses a language model. To run it with Ollama:
 
 1. Install [Ollama](https://ollama.com) and start it. It listens on `127.0.0.1:11434`.
 2. Pull the model: `ollama pull qwen2.5:7b`.
-3. Start the server. Open `/settings`. The state must be "available".
+3. Start the server. Open `/settings`. The state must be "可用" (available).
 
 To run the integration test against a real server, set the variables and run the test. Without `VOICEOVER_STUDIO_LLM_BASE_URL`, the test is skipped. CI skips it.
 
@@ -342,15 +363,15 @@ VOICEOVER_STUDIO_LLM_BASE_URL=http://127.0.0.1:11434/v1 VOICEOVER_STUDIO_LLM_MOD
 
 Script polish asks the LLM to improve the saved script. Only the server calls the LLM.
 
-1. Write the script and select **Save script**. Polish uses the saved script, not the text that you have not saved.
-2. Select **Polish script**. The page shows the original script and the polished script side by side.
-3. Select **Accept** to replace the stored script with the polished script. The editor shows the new text. Select **Reject** to close the panel. Reject sends no request, and the stored script stays the same.
+1. Write the script and select **保存脚本**. Polish uses the saved script, not the text that you have not saved.
+2. Select **润色脚本**. The page shows the original script and the polished script side by side.
+3. Select **接受** to replace the stored script with the polished script. The editor shows the new text. Select **拒绝** to close the panel. **拒绝** sends no request, and the stored script stays the same.
 
 The prompt is in `prompts/polish.md`. The binary embeds it. To use another model for polish, set `polish` in the `[llm.models]` table (see Configuration).
 
 If the LLM gives an invalid answer twice, or the server does not answer, the page shows a short error. The stored script does not change. The error text never shows the server address.
 
-The page checks the LLM server after it loads. If no server answers, or `llm.provider` is `none`, the **Polish script** button is disabled. The recording features work as before.
+The page checks the LLM server after it loads. If no server answers, or `llm.provider` is `none`, the **润色脚本** button is disabled. The recording features work as before.
 
 ## Layout
 

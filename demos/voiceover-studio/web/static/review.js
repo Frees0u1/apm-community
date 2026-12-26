@@ -37,11 +37,16 @@
   }
 
   var KIND_LABEL = {
-    cut: "Cut",
-    shorten: "Shortened pause",
-    suggestion: "Suggestion",
-    rejected: "Rejected",
-    manual: "Manual cut"
+    cut: "剪掉",
+    shorten: "缩短的停顿",
+    suggestion: "建议",
+    rejected: "已拒绝",
+    manual: "手动剪切"
+  };
+
+  var DECISION_LABEL = {
+    accepted: "已接受",
+    rejected: "已拒绝"
   };
 
   // The colors come from style.css: the legend swatches carry them.
@@ -57,7 +62,7 @@
   }
 
   function readError(r) {
-    return r.text().then(function (t) { return t.trim() || "Request failed"; });
+    return r.text().then(function (t) { return t.trim() || "请求失败"; });
   }
 
   function drawRegions(root, st) {
@@ -89,16 +94,16 @@
       var swatch = el("span", undefined, "review-swatch review-kind-" + kind);
       swatch.title = KIND_LABEL[kind];
       li.appendChild(swatch);
-      var what = seg.action === "shorten" ? "shorten to " + seg.keep.toFixed(2) + " s" : "cut";
-      var text = fmt(seg.start) + " - " + fmt(seg.end) + " " + KIND_LABEL[kind] + ": " +
-        what + " (" + seg.reason + ")";
-      if (seg.decision) text += ", " + seg.decision;
+      var what = seg.action === "shorten" ? "缩短到 " + seg.keep.toFixed(2) + " 秒" : "剪掉";
+      var text = fmt(seg.start) + " - " + fmt(seg.end) + " " + KIND_LABEL[kind] + ":" +
+        what + "(" + seg.reason + ")";
+      if (seg.decision) text += "," + (DECISION_LABEL[seg.decision] || seg.decision);
       li.appendChild(el("span", text, "review-text"));
-      var accept = el("button", "Accept", "review-accept");
+      var accept = el("button", "接受", "review-accept");
       accept.type = "button";
-      var reject = el("button", "Reject", "review-reject");
+      var reject = el("button", "拒绝", "review-reject");
       reject.type = "button";
-      var around = el("button", "Play around", "review-around");
+      var around = el("button", "试听前后", "review-around");
       around.type = "button";
       li.appendChild(accept);
       li.appendChild(reject);
@@ -155,7 +160,7 @@
     if (st.busy) return;
     st.busy = true;
     root.classList.add("review-busy");
-    setStatus(root, "Saving", false);
+    setStatus(root, "正在保存", false);
     fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -166,7 +171,7 @@
           show(root, st, edl);
           // The new manual cut is in the reply, so the selection has done its job.
           if (isCut) clearSelection(st);
-          setStatus(root, "Saved", false);
+          setStatus(root, "已保存", false);
         });
       }
       return readError(r).then(function (msg) {
@@ -215,7 +220,7 @@
       if (st.edl) drawRegions(root, st);
     });
     ws.on("error", function (err) {
-      setStatus(root, "The waveform could not load: " + (err && err.message ? err.message : "error"), true);
+      setStatus(root, "无法加载波形:" + (err && err.message ? err.message : "出错"), true);
     });
     // A drag on the waveform makes one selection. A new drag replaces the old one.
     regions.enableDragSelection({ color: "rgba(37, 99, 235, 0.25)" });
@@ -242,7 +247,7 @@
     if (t.closest(".review-cut")) {
       var sel = currentSelection(st);
       if (!sel) {
-        setStatus(root, "Drag on the waveform to select a range first", true);
+        setStatus(root, "请先在波形上拖动,选出一段范围", true);
         return;
       }
       // The browser duration can be a little longer than source_duration, and the
@@ -250,7 +255,7 @@
       var start = Math.max(0, sel.start);
       var end = st.edl ? Math.min(st.edl.source_duration, sel.end) : sel.end;
       if (!st.edl || !(start < end)) {
-        setStatus(root, "The selection is outside the recording", true);
+        setStatus(root, "所选范围超出了录音", true);
         return;
       }
       send(root, root.dataset.cut, { start: start, end: end }, true);

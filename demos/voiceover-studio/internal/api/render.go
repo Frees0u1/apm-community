@@ -147,49 +147,50 @@ func (s *Server) renderRecording(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.renderer == nil {
-		s.renderFail(w, http.StatusServiceUnavailable, "ffmpeg is not installed on the server.")
+		s.renderFail(w, http.StatusServiceUnavailable, "服务器没有安装 ffmpeg。")
 		return
 	}
 	b, err := s.store.LoadEDL(pid, rid)
 	if errors.Is(err, store.ErrNotFound) {
-		s.renderFail(w, http.StatusConflict, "Find pauses first. The render needs the edit list.")
+		s.renderFail(w, http.StatusConflict, "请先查找停顿。渲染需要剪辑清单。")
 		return
 	}
 	if err != nil {
 		log.Printf("render load edl %s/%s: %v", pid, rid, err)
-		s.renderFail(w, http.StatusInternalServerError, "The server could not read the edit list.")
+		s.renderFail(w, http.StatusInternalServerError, "服务器无法读取剪辑清单。")
 		return
 	}
 	var e edl.EDL
 	if err := json.Unmarshal(b, &e); err != nil || e.Validate() != nil {
-		s.renderFail(w, http.StatusUnprocessableEntity, "The stored edit list is not valid. Find pauses again.")
+		s.renderFail(w, http.StatusUnprocessableEntity, "已保存的剪辑清单无效。请重新查找停顿。")
 		return
 	}
 	kept := e.Map().Kept()
 	if len(kept) == 0 {
-		s.renderFail(w, http.StatusUnprocessableEntity, "The edit removes the whole recording.")
+		s.renderFail(w, http.StatusUnprocessableEntity, "这次剪辑会删掉整段录音。")
 		return
 	}
 	key, err := renderKey(file, kept, s.renderSettings)
 	if err != nil {
 		log.Printf("render key %s/%s: %v", pid, rid, err)
-		s.renderFail(w, http.StatusInternalServerError, "The server could not read the recording.")
+		s.renderFail(w, http.StatusInternalServerError, "服务器无法读取这段录音。")
 		return
 	}
 	// The crossfades make the file shorter than the sum of the kept parts.
 	rend, err := s.makeRender(pid, rid, key, file, kept, e.Source, pipeline.RenderedSeconds(kept, s.renderSettings))
 	switch {
 	case errors.Is(err, errRenderBusy):
-		s.renderFail(w, http.StatusServiceUnavailable, "Too many renders are running. Try again later.")
+		s.renderFail(w, http.StatusServiceUnavailable, "正在运行的渲染太多,请稍后再试。")
 		return
 	case errors.Is(err, pipeline.ErrNoMP3Encoder):
-		s.renderFail(w, http.StatusInternalServerError, err.Error()+".")
+		// Fixed text: the error value of the pipeline is English and is for logs.
+		s.renderFail(w, http.StatusInternalServerError, "这个 ffmpeg 没有 MP3 编码器 libmp3lame。")
 		return
 	case errors.Is(err, context.DeadlineExceeded):
-		s.renderFail(w, http.StatusGatewayTimeout, "The render took too long.")
+		s.renderFail(w, http.StatusGatewayTimeout, "渲染用时过长。")
 		return
 	case err != nil:
-		s.renderFail(w, http.StatusInternalServerError, "The render failed.")
+		s.renderFail(w, http.StatusInternalServerError, "渲染失败。")
 		return
 	}
 	s.render(w, "render-result", renderView{
@@ -295,12 +296,12 @@ func (s *Server) serveRender(w http.ResponseWriter, r *http.Request, format stri
 		return
 	}
 	if err != nil {
-		http.Error(w, "read failed", http.StatusInternalServerError)
+		http.Error(w, "读取失败", http.StatusInternalServerError)
 		return
 	}
 	file, contentType, ext, ok := downloadFile(format)
 	if !ok {
-		http.Error(w, "format must be wav or mp3", http.StatusBadRequest)
+		http.Error(w, "format 必须是 wav 或 mp3", http.StatusBadRequest)
 		return
 	}
 	f, err := os.Open(filepath.Join(dir, file))
