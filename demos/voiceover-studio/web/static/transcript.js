@@ -467,8 +467,13 @@
   }, true);
 
   document.addEventListener("pointermove", function (ev) {
-    if (hold && Math.hypot(ev.clientX - hold.x, ev.clientY - hold.y) > MOVE_PX) cancelHold();
-    if (tap && Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) > MOVE_PX) tap = null;
+    // Only a finger can move a touch press. After a scroll, a browser may send a mouse
+    // move at the last mouse position, far from the finger. That move must not cancel the
+    // long press.
+    if (isTouch(ev)) {
+      if (hold && Math.hypot(ev.clientX - hold.x, ev.clientY - hold.y) > MOVE_PX) cancelHold();
+      if (tap && Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) > MOVE_PX) tap = null;
+    }
     if (!press) return;
     var over = document.elementFromPoint(ev.clientX, ev.clientY);
     var i = indexOf(press.st, over);

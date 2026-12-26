@@ -637,8 +637,15 @@ class Check:
                 touch("touchStart", [{"x": x, "y": y}])
             else:
                 pointer("pointerdown", i)
+            # A browser may send a mouse move at an old mouse position after a scroll, while
+            # the finger is down. That move must not cancel the long press.
+            p.wait_for_timeout(100)
+            p.evaluate(
+                """() => document.dispatchEvent(new PointerEvent("pointermove", {
+                    bubbles: true, pointerType: "mouse", pointerId: 1, clientX: 2, clientY: 2 }))"""
+            )
             # The page waits LONG_PRESS_MS (400 ms) before it selects.
-            p.wait_for_timeout(700)
+            p.wait_for_timeout(600)
             if cdp:
                 touch("touchEnd", [])
             else:
