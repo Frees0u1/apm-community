@@ -107,6 +107,19 @@ After each reply, the panel redraws from the EDL in the reply. When you open the
 
 If the server replies with status 409, the panel shows the message from the server and loads the EDL again. Check the new list, then repeat your action. A 409 means that a detection runs, or that the segment changed. When a new detection ends, the panel loads the new EDL. The new EDL has no decisions and no manual cuts.
 
+### Preview the result
+
+The review panel plays the cleaned result at once. It needs no render and makes no request for a change.
+
+1. Select **Play**. The first time, the page loads `master.wav` and decodes it in the browser. This is the only network read. A later play, decision or cut makes no request.
+2. Select **Source** or **Cleaned** to switch between the original and the cleaned audio. The play position stays at the same point of the speech. The page maps the position with the same rules as the render.
+3. Select **Play around** in a row to hear 2 s before and 2 s after that segment, in the current mode. The window stops at the start and end of the audio.
+4. Accept, reject or cut a segment while the preview plays. The preview starts again from the same point with the new cuts.
+
+The preview uses the same rule as the render to choose the removed parts. A rejected segment stays in the audio. A suggestion with no decision stays in the audio. Each cut has a short linear fade out and fade in. Its length is `render.crossfade_ms`. The render crosses the two sides of a cut, so the preview is close to the render but not identical. Use the real render for the final check.
+
+The decoded audio stays in memory as 32-bit float for each channel, at the sample rate of the browser. A 10-minute mono recording at 48 kHz uses about 115 MB. For long recordings, close the tab when you finish, or open the preview of fewer recordings at one time.
+
 ## Level 1: speech-to-text with whisper.cpp
 
 Level 0 finds pauses only. Level 1 also finds filler words, false starts and retakes. It needs a script in the project and the [whisper.cpp](https://github.com/ggml-org/whisper.cpp) command line tool. To set it up:

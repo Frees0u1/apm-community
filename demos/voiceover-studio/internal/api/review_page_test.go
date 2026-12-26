@@ -22,6 +22,8 @@ func TestProjectPageHasReviewPanel(t *testing.T) {
 		"/static/vendor/wavesurfer/wavesurfer.min.js",
 		"/static/vendor/wavesurfer/regions.min.js",
 		"/static/review.js",
+		"/static/preview.js",
+		`data-crossfade-ms="20"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page misses %q", want)
@@ -33,10 +35,51 @@ func TestProjectPageHasReviewPanel(t *testing.T) {
 	}
 }
 
+func TestProjectPageCrossfadeFollowsConfig(t *testing.T) {
+	e := newEnv(t)
+	pid, _ := e.recording(t)
+	e.srv.renderSettings.CrossfadeMS = 27
+	page := e.do(httptest.NewRequest("GET", "/projects/"+pid, nil)).Body.String()
+	if !strings.Contains(page, `<main class="wide" data-crossfade-ms="27">`) {
+		t.Errorf("page does not carry the configured crossfade")
+	}
+}
+
+// The preview must make no request while it plays. The one read of master.wav is
+// in loadSource, and no other call to fetch or XMLHttpRequest may appear.
+func TestPreviewMakesOneRequest(t *testing.T) {
+	e := newEnv(t)
+	js := e.do(httptest.NewRequest("GET", "/static/preview.js", nil)).Body.String()
+	if n := strings.Count(js, "fetch("); n != 1 {
+		t.Fatalf("preview.js has %d calls to fetch(, want 1", n)
+	}
+	if strings.Contains(js, "XMLHttpRequest") {
+		t.Error("preview.js uses XMLHttpRequest")
+	}
+	i := strings.Index(js, "function loadSource(")
+	j := strings.Index(js, "fetch(")
+	if i < 0 || j < i || j > i+200 {
+		t.Error("the only fetch( is not inside loadSource")
+	}
+}
+
+// A stop in the middle of the wave clicks. Every stop must come after a fade to 0.
+func TestPreviewStopsWithFade(t *testing.T) {
+	e := newEnv(t)
+	js := e.do(httptest.NewRequest("GET", "/static/preview.js", nil)).Body.String()
+	if strings.Contains(js, ".stop()") {
+		t.Error("preview.js stops a node at once with .stop()")
+	}
+	if !strings.Contains(js, "linearRampToValueAtTime(0, now + xf)") || !strings.Contains(js, ".stop(now + xf)") {
+		t.Error("preview.js does not fade a node to 0 before it stops it")
+	}
+}
+
 func TestReviewStaticFiles(t *testing.T) {
 	e := newEnv(t)
 	for _, f := range []string{
 		"review.js",
+		"preview.js",
 		"vendor/wavesurfer/wavesurfer.min.js",
 		"vendor/wavesurfer/regions.min.js",
 		"vendor/wavesurfer/LICENSE",

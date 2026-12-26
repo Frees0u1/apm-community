@@ -224,9 +224,10 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, "project.html", struct {
-		P         store.Project
-		CanRecord bool
-	}{p, s.convert != nil})
+		P           store.Project
+		CanRecord   bool
+		CrossfadeMS int
+	}{p, s.convert != nil, s.renderSettings.CrossfadeMS})
 }
 
 func (s *Server) saveScript(w http.ResponseWriter, r *http.Request) {
