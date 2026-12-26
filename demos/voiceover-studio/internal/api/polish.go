@@ -63,7 +63,7 @@ func (s *Server) polishError(w http.ResponseWriter, code int, msg string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
 	if err := s.tmpl.ExecuteTemplate(w, "polish-error", polishView{Message: msg}); err != nil {
-		fmt.Fprint(w, "render failed")
+		fmt.Fprint(w, "页面渲染失败")
 	}
 }
 
@@ -74,7 +74,7 @@ func (s *Server) polish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(p.Script) == "" {
-		s.polishError(w, http.StatusBadRequest, "The script is empty. Write and save a script first.")
+		s.polishError(w, http.StatusBadRequest, "脚本是空的。请先写好并保存脚本。")
 		return
 	}
 	ans, err := provider.CompleteJSON[polishAnswer](r.Context(), s.llmP, provider.Request{
@@ -85,13 +85,13 @@ func (s *Server) polish(w http.ResponseWriter, r *http.Request) {
 	})
 	switch {
 	case errors.Is(err, provider.ErrNotConfigured):
-		s.polishError(w, http.StatusServiceUnavailable, "The LLM is not configured. Your script is unchanged.")
+		s.polishError(w, http.StatusServiceUnavailable, "没有配置 LLM。你的脚本没有改变。")
 		return
 	case errors.Is(err, provider.ErrInvalidAnswer):
-		s.polishError(w, http.StatusBadGateway, "The LLM gave an invalid answer. Your script is unchanged.")
+		s.polishError(w, http.StatusBadGateway, "LLM 给出了无效的回答。你的脚本没有改变。")
 		return
 	case err != nil:
-		s.polishError(w, http.StatusBadGateway, "The LLM is not available. Your script is unchanged.")
+		s.polishError(w, http.StatusBadGateway, "LLM 不可用。你的脚本没有改变。")
 		return
 	}
 	s.render(w, "polish-panel", polishView{ID: p.ID, Original: p.Script, Polished: ans.Script})
@@ -101,16 +101,16 @@ func (s *Server) polish(w http.ResponseWriter, r *http.Request) {
 func (s *Server) polishAccept(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
 	if err := r.ParseForm(); err != nil {
-		s.polishError(w, http.StatusRequestEntityTooLarge, "The form is too large.")
+		s.polishError(w, http.StatusRequestEntityTooLarge, "表单过大。")
 		return
 	}
 	script := r.PostFormValue("script")
 	if strings.TrimSpace(script) == "" {
-		s.polishError(w, http.StatusBadRequest, "The polished script is empty.")
+		s.polishError(w, http.StatusBadRequest, "润色后的脚本是空的。")
 		return
 	}
 	if len(script) > maxScript {
-		s.polishError(w, http.StatusRequestEntityTooLarge, "The polished script is too large.")
+		s.polishError(w, http.StatusRequestEntityTooLarge, "润色后的脚本过大。")
 		return
 	}
 	_, err := s.store.SaveScript(r.PathValue("id"), script)
@@ -119,7 +119,7 @@ func (s *Server) polishAccept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.polishError(w, http.StatusInternalServerError, "The script could not be saved.")
+		s.polishError(w, http.StatusInternalServerError, "无法保存脚本。")
 		return
 	}
 	s.render(w, "polish-accepted", polishView{Polished: script})

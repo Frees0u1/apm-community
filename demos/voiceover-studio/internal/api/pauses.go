@@ -78,8 +78,8 @@ func summarize(e edl.EDL) PauseSummary {
 
 // Fixed texts of ASRError.
 const (
-	asrFailedText  = "speech recognition failed, the result holds the pauses only"
-	asrTimeoutText = "speech recognition took too long, the result holds the pauses only"
+	asrFailedText  = "语音识别失败,结果只包含停顿"
+	asrTimeoutText = "语音识别用时过长,结果只包含停顿"
 )
 
 type jobState struct {
@@ -158,7 +158,7 @@ func (r *registry) start(key string, run func(*job)) (*job, bool, error) {
 		defer func() {
 			if p := recover(); p != nil {
 				log.Printf("pause detection panic: %v", p)
-				j.update(func(s *jobState) { s.State, s.Err = stateError, "detection failed" })
+				j.update(func(s *jobState) { s.State, s.Err = stateError, "检测失败" })
 			}
 		}()
 		run(j)
@@ -192,12 +192,12 @@ func (s *Server) startPauses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.detect == nil {
-		http.Error(w, "ffmpeg is not installed on the server", http.StatusServiceUnavailable)
+		http.Error(w, "服务器没有安装 ffmpeg", http.StatusServiceUnavailable)
 		return
 	}
 	j, started, err := s.jobs.start(jobKey(pid, rid), func(j *job) { s.runDetection(j, pid, rid, file) })
 	if errors.Is(err, errBusy) {
-		http.Error(w, "too many detections are running, try again later", http.StatusServiceUnavailable)
+		http.Error(w, "正在运行的检测太多,请稍后再试", http.StatusServiceUnavailable)
 		return
 	}
 	st, _ := j.snapshot()
@@ -233,10 +233,10 @@ func (s *Server) runDetection(j *job, pid, rid, file string) {
 	if err != nil {
 		log.Printf("pause detection %s/%s: %v", pid, rid, err)
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			fail("detection took too long")
+			fail("检测用时过长")
 			return
 		}
-		fail("detection failed")
+		fail("检测失败")
 		return
 	}
 	asrError := ""
@@ -261,7 +261,7 @@ func (s *Server) runDetection(j *job, pid, rid, file string) {
 	}
 	if err != nil {
 		log.Printf("save edl %s/%s: %v", pid, rid, err)
-		fail("could not save the result")
+		fail("无法保存结果")
 		return
 	}
 	sum := summarize(e)
@@ -294,12 +294,12 @@ func (s *Server) pauseEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	j := s.jobs.get(jobKey(pid, rid))
 	if j == nil {
-		http.Error(w, "no detection for this recording", http.StatusNotFound)
+		http.Error(w, "这段录音没有检测任务", http.StatusNotFound)
 		return
 	}
 	fl, ok := w.(http.Flusher)
 	if !ok {
-		http.Error(w, "streaming is not supported", http.StatusInternalServerError)
+		http.Error(w, "不支持流式输出", http.StatusInternalServerError)
 		return
 	}
 	h := w.Header()
@@ -360,7 +360,7 @@ func (s *Server) edlJSON(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		http.Error(w, "read failed", http.StatusInternalServerError)
+		http.Error(w, "读取失败", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

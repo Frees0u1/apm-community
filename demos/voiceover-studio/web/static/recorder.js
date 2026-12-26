@@ -28,7 +28,7 @@
 
   function tick() {
     var s = Math.floor((Date.now() - started) / 1000);
-    setStatus("Recording " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"), "recording");
+    setStatus("正在录音 " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"), "recording");
   }
 
   function release() {
@@ -38,7 +38,7 @@
   }
 
   function upload(blob, type) {
-    setStatus("Uploading...", "busy");
+    setStatus("正在上传…", "busy");
     button.disabled = true;
     var form = new FormData();
     var name = type.indexOf("mp4") >= 0 ? "take.mp4" : "take.webm";
@@ -46,22 +46,22 @@
     fetch(button.dataset.url, { method: "POST", body: form })
       .then(function (res) {
         if (!res.ok) {
-          return res.text().then(function (t) { throw new Error(t.trim() || res.statusText); });
+          return res.text().then(function (t) { throw new Error(t.trim() || "上传失败"); });
         }
         return res.text();
       })
       .then(function (html) {
         document.getElementById("recordings").outerHTML = html;
-        setStatus("Saved", "idle");
+        setStatus("已保存", "idle");
       })
-      .catch(function (err) { setStatus("Upload failed: " + err.message, "error"); })
+      .catch(function (err) { setStatus("上传失败:" + err.message, "error"); })
       .then(function () { button.disabled = false; });
   }
 
   function begin() {
     var type = pickType();
     if (type === null || !navigator.mediaDevices) {
-      setStatus("This browser cannot record audio.", "error");
+      setStatus("此浏览器无法录音。", "error");
       return;
     }
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) {
@@ -73,17 +73,17 @@
         release();
         var blobType = recorder.mimeType || type || "audio/webm";
         var blob = new Blob(chunks, { type: blobType });
-        button.textContent = "Record";
-        if (blob.size === 0) { setStatus("No audio was captured.", "error"); return; }
+        button.textContent = "录音";
+        if (blob.size === 0) { setStatus("没有录到声音。", "error"); return; }
         upload(blob, blobType);
       };
       recorder.start();
       started = Date.now();
       timer = setInterval(tick, 250);
       tick();
-      button.textContent = "Stop";
+      button.textContent = "停止";
     }).catch(function (err) {
-      setStatus("Microphone error: " + err.message, "error");
+      setStatus("麦克风出错:" + err.message, "error");
     });
   }
 

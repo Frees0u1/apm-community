@@ -1,34 +1,34 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Settings - Voiceover Studio</title>
+  <title>设置 - 配音工作室</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <main>
-    <h1>Settings</h1>
-    <p><a href="/">Back to the start page</a></p>
+    <h1>设置</h1>
+    <p><a href="/">返回起始页</a></p>
     <dl>
-      <dt>ASR provider</dt>
+      <dt>语音识别(ASR)提供方</dt>
       <dd><code>{{.ASR}}</code></dd>
-      <dt>LLM provider</dt>
+      <dt>LLM 提供方</dt>
       <dd><code>{{.LLM}}</code></dd>
       {{if .BaseURL}}
-      <dt>LLM base URL</dt>
+      <dt>LLM 基础 URL</dt>
       <dd><code>{{.BaseURL}}</code></dd>
       {{end}}
-      <dt>LLM connection</dt>
+      <dt>LLM 连接</dt>
       {{if .LLMAvailable}}
-      <dd class="status status-ok">available</dd>
-      <dt>LLM models</dt>
+      <dd class="status status-ok">可用</dd>
+      <dt>LLM 模型</dt>
       <dd>
         {{if .Models}}<ul>{{range .Models}}<li><code>{{.}}</code></li>{{end}}</ul>
-        {{else}}The server lists no models.{{end}}
+        {{else}}服务器没有列出任何模型。{{end}}
       </dd>
       {{else}}
-      <dd class="status status-off">not available</dd>
+      <dd class="status status-off">不可用</dd>
       {{if .Error}}<dd class="detail">{{.Error}}</dd>{{end}}
       {{end}}
     </dl>

@@ -123,10 +123,10 @@ func TestRenderFragment(t *testing.T) {
 	for _, want := range []string{
 		"<audio controls",
 		`src="/api/projects/` + pid + `/renders/` + id + `/stream"`,
-		"Before 0:10.0", "After 0:08.5",
+		"处理前 0:10.0", "处理后 0:08.5",
 		`href="/api/projects/` + pid + `/renders/` + id + `/download?format=wav"`,
 		`href="/api/projects/` + pid + `/renders/` + id + `/download?format=mp3"`,
-		"Download WAV", "Download MP3",
+		"下载 WAV", "下载 MP3",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("fragment lacks %q:\n%s", want, body)
@@ -256,7 +256,7 @@ func TestRenderFailureLeavesNoFolder(t *testing.T) {
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d", rec.Code)
 	}
-	if strings.Contains(rec.Body.String(), "secret") || !strings.Contains(rec.Body.String(), "The render failed.") {
+	if strings.Contains(rec.Body.String(), "secret") || !strings.Contains(rec.Body.String(), "渲染失败。") {
 		t.Errorf("body = %s", rec.Body)
 	}
 	if names := renderDirs(t, e, pid); len(names) != 0 {
@@ -293,7 +293,7 @@ func TestRenderTimeout(t *testing.T) {
 	f.gate = make(chan struct{}) // never closes
 	e.srv.renderTimeout = 50 * time.Millisecond
 	rec := e.renderPost(pid, rid)
-	if rec.Code != http.StatusGatewayTimeout || !strings.Contains(rec.Body.String(), "too long") {
+	if rec.Code != http.StatusGatewayTimeout || !strings.Contains(rec.Body.String(), "用时过长") {
 		t.Errorf("status = %d: %s", rec.Code, rec.Body)
 	}
 	if names := renderDirs(t, e, pid); len(names) != 0 {
@@ -307,7 +307,7 @@ func TestRenderServerLimit(t *testing.T) {
 		e.srv.renderSlot <- struct{}{}
 	}
 	rec := e.renderPost(pid, rid)
-	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "Too many renders") {
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "渲染太多") {
 		t.Errorf("status = %d: %s", rec.Code, rec.Body)
 	}
 	if f.calls.Load() != 0 {
@@ -326,7 +326,7 @@ func TestRenderRefusals(t *testing.T) {
 		e.srv.renderer = f.render
 		pid, rid := e.recording(t)
 		rec := e.renderPost(pid, rid)
-		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Find pauses first") {
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "请先查找停顿") {
 			t.Errorf("status = %d: %s", rec.Code, rec.Body)
 		}
 		if f.calls.Load() != 0 {
@@ -365,7 +365,7 @@ func TestRenderRefusals(t *testing.T) {
 			{Start: 0, End: 10, Action: edl.ActionCut, Reason: edl.ReasonLeadingSilence, Confidence: 1},
 		}})
 		rec := e.renderPost(pid, rid)
-		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "whole recording") {
+		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "整段录音") {
 			t.Errorf("status = %d: %s", rec.Code, rec.Body)
 		}
 		if f.calls.Load() != 0 {
@@ -399,7 +399,7 @@ func TestRenderAfterDurationCountsCrossfades(t *testing.T) {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 	}
 	// The sum of the kept parts is 150 s (2:30.0). The file is 100 x 20 ms = 2 s shorter.
-	if body := rec.Body.String(); !strings.Contains(body, "Before 3:20.0") || !strings.Contains(body, "After 2:28.0") {
+	if body := rec.Body.String(); !strings.Contains(body, "处理前 3:20.0") || !strings.Contains(body, "处理后 2:28.0") {
 		t.Errorf("fragment: %s", body)
 	}
 	r, _, err := e.st.LoadRender(pid, renderID(t, rec.Body.String()))
@@ -577,7 +577,7 @@ func TestProjectPageHasRender(t *testing.T) {
 		`hx-target="#render-out-` + rid + `"`,
 		`id="render-out-` + rid + `"`,
 		`hx-disabled-elt="this"`,
-		">Render</button>",
+		">渲染</button>",
 		"/static/render.js",
 	} {
 		if !strings.Contains(body, want) {
@@ -629,7 +629,7 @@ func TestRenderEndToEnd(t *testing.T) {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 	}
 	id := renderID(t, rec.Body.String())
-	if !strings.Contains(rec.Body.String(), "Before 0:08.0") || !strings.Contains(rec.Body.String(), "After 0:05.4") {
+	if !strings.Contains(rec.Body.String(), "处理前 0:08.0") || !strings.Contains(rec.Body.String(), "处理后 0:05.4") {
 		t.Errorf("durations: %s", rec.Body)
 	}
 	for _, format := range []string{"wav", "mp3"} {

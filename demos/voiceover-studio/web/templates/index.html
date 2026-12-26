@@ -1,32 +1,32 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Voiceover Studio</title>
+  <title>配音工作室</title>
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/htmx.min.js" defer></script>
 </head>
 <body>
   <main>
-    <h1>Voiceover Studio</h1>
-    <p class="muted">ASR provider: <code>{{.ASR}}</code>. LLM provider: <code>{{.LLM}}</code>. <a href="/settings">Settings</a></p>
+    <h1>配音工作室</h1>
+    <p class="muted">语音识别(ASR)提供方:<code>{{.ASR}}</code>。LLM 提供方:<code>{{.LLM}}</code>。<a href="/settings">设置</a></p>
 
-    <h2>New project</h2>
+    <h2>新建项目</h2>
     <form method="post" action="/projects" class="row">
-      <input type="text" name="name" placeholder="Project name" maxlength="200" required>
-      <button type="submit">Create</button>
+      <input type="text" name="name" placeholder="项目名称" maxlength="200" required>
+      <button type="submit">创建</button>
     </form>
 
-    <h2>Projects</h2>
+    <h2>项目</h2>
     {{if .Projects}}
     <ul class="projects">
       {{range .Projects}}
-      <li><a href="/projects/{{.ID}}">{{.Name}}</a> <span class="muted">{{len .Recordings}} recording(s)</span></li>
+      <li><a href="/projects/{{.ID}}">{{.Name}}</a> <span class="muted">{{len .Recordings}} 条录音</span></li>
       {{end}}
     </ul>
     {{else}}
-    <p class="muted">No projects yet.</p>
+    <p class="muted">还没有项目。</p>
     {{end}}
   </main>
 </body>

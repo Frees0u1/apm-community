@@ -175,7 +175,7 @@ func TestPolishInvalidAnswers(t *testing.T) {
 		t.Fatalf("status = %d", rec.Code)
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, "invalid answer") {
+	if !strings.Contains(body, "无效的回答") {
 		t.Errorf("message missing: %s", body)
 	}
 	for _, leak := range []string{"secret.example", "not json", "empty", "ErrInvalid", "llm answer"} {

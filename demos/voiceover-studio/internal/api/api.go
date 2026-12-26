@@ -130,7 +130,7 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) render(w http.ResponseWriter, name string, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := s.tmpl.ExecuteTemplate(w, name, data); err != nil {
-		http.Error(w, "render failed", http.StatusInternalServerError)
+		http.Error(w, "页面渲染失败", http.StatusInternalServerError)
 	}
 }
 
@@ -176,7 +176,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 func (s *Server) index(w http.ResponseWriter, _ *http.Request) {
 	list, err := s.store.List()
 	if err != nil {
-		http.Error(w, "list failed", http.StatusInternalServerError)
+		http.Error(w, "读取项目列表失败", http.StatusInternalServerError)
 		return
 	}
 	s.render(w, "index.html", struct {
@@ -188,17 +188,18 @@ func (s *Server) index(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
+		http.Error(w, "表单无效", http.StatusBadRequest)
 		return
 	}
 	p, err := s.store.Create(r.PostFormValue("name"))
 	if errors.Is(err, store.ErrInvalidName) {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		// Fixed text: the error value of the store is English and is for logs.
+		http.Error(w, "项目名称无效", http.StatusBadRequest)
 		return
 	}
 	if err != nil {
 		// The error text can hold the data folder path: keep it off the wire.
-		http.Error(w, "create failed", http.StatusInternalServerError)
+		http.Error(w, "创建项目失败", http.StatusInternalServerError)
 		return
 	}
 	http.Redirect(w, r, "/projects/"+p.ID, http.StatusSeeOther)
@@ -212,7 +213,7 @@ func (s *Server) getProject(w http.ResponseWriter, r *http.Request) (store.Proje
 		return p, false
 	}
 	if err != nil {
-		http.Error(w, "read failed", http.StatusInternalServerError)
+		http.Error(w, "读取失败", http.StatusInternalServerError)
 		return p, false
 	}
 	return p, true
@@ -233,12 +234,12 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 func (s *Server) saveScript(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form or script too large", http.StatusRequestEntityTooLarge)
+		http.Error(w, "表单无效或脚本过大", http.StatusRequestEntityTooLarge)
 		return
 	}
 	script := r.PostFormValue("script")
 	if len(script) > maxScript {
-		http.Error(w, "script too large", http.StatusRequestEntityTooLarge)
+		http.Error(w, "脚本过大", http.StatusRequestEntityTooLarge)
 		return
 	}
 	_, err := s.store.SaveScript(r.PathValue("id"), script)
@@ -247,11 +248,11 @@ func (s *Server) saveScript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		http.Error(w, "save failed", http.StatusInternalServerError)
+		http.Error(w, "保存失败", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprint(w, "Saved")
+	fmt.Fprint(w, "已保存")
 }
 
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
@@ -260,13 +261,13 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.convert == nil {
-		http.Error(w, "ffmpeg is not installed on the server", http.StatusServiceUnavailable)
+		http.Error(w, "服务器没有安装 ffmpeg", http.StatusServiceUnavailable)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, s.maxUpload)
 	mr, err := r.MultipartReader()
 	if err != nil {
-		http.Error(w, "expected a multipart upload", http.StatusBadRequest)
+		http.Error(w, "需要 multipart 上传", http.StatusBadRequest)
 		return
 	}
 	var part io.Reader
@@ -282,22 +283,22 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		mt, _, _ := mime.ParseMediaType(pt.Header.Get("Content-Type"))
 		e, okType := allowed[strings.ToLower(mt)]
 		if !okType {
-			http.Error(w, "unsupported audio type", http.StatusUnsupportedMediaType)
+			http.Error(w, "不支持的音频类型", http.StatusUnsupportedMediaType)
 			return
 		}
 		part, ext = pt, e
 		break
 	}
 	if part == nil {
-		http.Error(w, "field audio is missing", http.StatusBadRequest)
+		http.Error(w, "缺少 audio 字段", http.StatusBadRequest)
 		return
 	}
 	rid, dir, err := s.store.NewRecordingID(p.ID)
 	if err != nil {
-		http.Error(w, "store failed", http.StatusInternalServerError)
+		http.Error(w, "存储失败", http.StatusInternalServerError)
 		return
 	}
-	fail := func(code int, msg string) {
+	fail :=func(code int, msg string) {
 		os.RemoveAll(dir)
 		http.Error(w, msg, code)
 	}
@@ -305,19 +306,19 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	if err := saveFile(filepath.Join(dir, orig), part); err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
-			fail(http.StatusRequestEntityTooLarge, "upload too large")
+			fail(http.StatusRequestEntityTooLarge, "上传文件过大")
 			return
 		}
-		fail(http.StatusBadRequest, "upload failed")
+		fail(http.StatusBadRequest, "上传失败")
 		return
 	}
 	if err := s.convert(r.Context(), filepath.Join(dir, orig), filepath.Join(dir, "master.wav")); err != nil {
-		fail(http.StatusUnprocessableEntity, "the server could not convert the recording")
+		fail(http.StatusUnprocessableEntity, "服务器无法转换这段录音")
 		return
 	}
 	p, err = s.store.AddRecording(p.ID, store.Recording{ID: rid, Original: orig, Created: time.Now().UTC()})
 	if err != nil {
-		fail(http.StatusInternalServerError, "store failed")
+		fail(http.StatusInternalServerError, "存储失败")
 		return
 	}
 	s.render(w, "recordings", p)

@@ -110,7 +110,7 @@
   // loadSource is the only network read of this file. It gets master.wav once.
   function loadSource(url) {
     return fetch(url).then(function (r) {
-      if (!r.ok) throw new Error("The audio could not load");
+      if (!r.ok) throw new Error("无法加载音频");
       return r.arrayBuffer();
     }).then(function (data) {
       return ctx.decodeAudioData(data);
@@ -151,7 +151,7 @@
     var out = st.root.querySelector(".preview-pos");
     if (out) out.textContent = fmt(position(st)) + " / " + fmt(duration(st));
     var play = st.root.querySelector(".preview-play");
-    if (play) play.textContent = st.playing ? "Stop" : "Play";
+    if (play) play.textContent = st.playing ? "停止" : "播放";
     st.root.querySelectorAll(".preview-mode").forEach(function (b) {
       b.setAttribute("aria-pressed", b.dataset.mode === st.mode ? "true" : "false");
     });
@@ -256,11 +256,11 @@
     if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
     var resumed = ctx.resume();
     if (!st.map) {
-      status(st, "No pauses found yet. Select Find pauses first.", true);
+      status(st, "还没有找到停顿。请先选择“查找停顿”。", true);
       return Promise.reject(new Error("no edl"));
     }
     if (!st.loading) {
-      status(st, "Loading audio", false);
+      status(st, "正在加载音频", false);
       st.loading = loadSource(st.root.dataset.audio).then(function (buf) {
         st.buffer = buf;
         status(st, "", false);
