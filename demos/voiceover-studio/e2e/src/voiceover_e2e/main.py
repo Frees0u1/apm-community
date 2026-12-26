@@ -525,6 +525,206 @@ class Check:
         check_cut(True, "the Delete key twice with a click on 接受")
         restore_all("恢复所选 after the double Delete key")
 
+    def transcript_phone(self) -> None:
+        """At 390 px, in a touch context, the user does the whole edit with taps and long presses.
+
+        The context has a touch screen and no mouse. A listener in the page records the
+        type of every pointer event, and the step fails if one is a mouse event. Playwright
+        sends a tap as a touch. A long press and a swipe need the raw touch events, so
+        they go through the DevTools protocol. The step opens the same project as the
+        desktop steps and uses the same page-problem handlers.
+        """
+        ctx = self.browser.new_context(
+            viewport={"width": NARROW, "height": 844},
+            has_touch=True,
+            is_mobile=True,
+            device_scale_factor=2,
+            base_url=self.base,
+        )
+        try:
+            ctx.add_init_script(
+                """(() => {
+                    window.__pointerTypes = [];
+                    for (const type of ["pointerdown", "pointerup"]) {
+                        document.addEventListener(type, (e) => window.__pointerTypes.push(
+                            e.pointerType), true);
+                    }
+                })();"""
+            )
+            p = ctx.new_page()
+            p.set_default_timeout(SHORT_MS)
+            p.on("console", self._console)
+            p.on("pageerror", lambda e: self.issues.append(f"page error: {e}"))
+            p.on("requestfailed", self._failed)
+            p.on("response", self._response)
+            self._phone_edit(ctx, p)
+        finally:
+            ctx.close()
+
+    def _phone_edit(self, ctx, p: Page) -> None:
+        p.goto(self.page.url)
+        root = p.locator(".review").first
+        root.locator(".review-open").tap()
+        units = root.locator(".transcript-unit")
+        expect(units).to_have_count(2)
+        bar = root.locator(".transcript-actions")
+        selected = re.compile(r"transcript-selected")
+        cut = re.compile(r"transcript-cut")
+        mids = (0.25, 0.8)
+        root.locator('.preview-mode[data-mode="source"]').tap()
+        cdp = ctx.new_cdp_session(p)
+
+        def segments() -> list[dict]:
+            return ctx.request.get(self.base + root.get_attribute("data-edl")).json()["segments"]
+
+        def covered() -> list[bool]:
+            return [
+                any((iv := applied_cut(s)) and iv[0] <= m < iv[1] for s in segments()) for m in mids
+            ]
+
+        def centre(i: int) -> tuple[float, float]:
+            units.nth(i).scroll_into_view_if_needed()
+            b = units.nth(i).bounding_box()
+            return b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+
+        def touch(kind: str, points: list[dict]) -> None:
+            cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+
+        def long_press(i: int) -> None:
+            x, y = centre(i)
+            touch("touchStart", [{"x": x, "y": y}])
+            p.wait_for_timeout(700)
+            touch("touchEnd", [])
+
+        def swipe(i: int) -> None:
+            x, y = centre(i)
+            touch("touchStart", [{"x": x, "y": y}])
+            for step in range(1, 7):
+                touch("touchMove", [{"x": x, "y": y - 8 * step}])
+                p.wait_for_timeout(20)
+            # The finger stays down longer than a long press. A scroll must not select.
+            p.wait_for_timeout(700)
+            touch("touchEnd", [])
+
+        def states(*want: bool) -> None:
+            for i, w in enumerate(want):
+                (
+                    expect(units.nth(i)).to_have_class
+                    if w
+                    else expect(units.nth(i)).not_to_have_class
+                )(selected)
+            (expect(bar).to_be_visible if any(want) else expect(bar).to_be_hidden)()
+
+        def stays_at(want: float, what: str) -> None:
+            try:
+                p.wait_for_function(f"w => Math.abs(({POS_JS})() - w) < 0.05", arg=want)
+            except PlaywrightTimeoutError as e:
+                raise StepError(f"{what}: the preview did not stay at {want} s") from e
+
+        def check_cut(want: bool, what: str) -> None:
+            for i in (0, 1):
+                unit = expect(units.nth(i))
+                (unit.to_have_class if want else unit.not_to_have_class)(cut)
+            got = covered()
+            if got != [want, want]:
+                raise StepError(f"{what}: the stored EDL covers the units as {got}, want {want}")
+
+        def shot(name: str) -> None:
+            # A page screenshot, not an element one: only the page shows the fixed bar.
+            path = self.out / f"{name}-{NARROW}.png"
+            p.screenshot(path=path)
+            self.shots.append(path)
+            print(f"screenshot {path}", flush=True)
+
+        def select_both() -> None:
+            long_press(0)
+            states(True, False)
+            units.nth(1).tap()
+            states(True, True)
+
+        # A tap seeks, and it selects nothing.
+        units.nth(1).tap()
+        stays_at(0.6, "a tap on the second unit")
+        states(False, False)
+
+        # A long press selects one unit and does not seek.
+        long_press(0)
+        states(True, False)
+        stays_at(0.6, "a long press")
+
+        # A tap on the other unit sets the other end, and does not seek.
+        units.nth(1).tap()
+        states(True, True)
+        stays_at(0.6, "a tap on the other end")
+
+        # A tap inside the selection keeps it and does not seek.
+        units.nth(0).tap()
+        states(True, True)
+        stays_at(0.6, "a tap inside the selection")
+
+        # The bar sits at the bottom, inside the screen. Its buttons are easy to hit and
+        # the selected units are above it.
+        box = bar.bounding_box()
+        height = p.evaluate("window.innerHeight")
+        if box["y"] + box["height"] > height + 0.5:
+            raise StepError(
+                f"the bar ends at {box['y'] + box['height']}, below the screen at {height}"
+            )
+        if abs(box["y"] + box["height"] - height) > 40:
+            raise StepError("the bar is not at the bottom of the screen")
+        if box["x"] < 0 or box["x"] + box["width"] > NARROW + 0.5:
+            raise StepError("the bar is wider than the screen")
+        for label in ("删除所选", "恢复所选", "试听所选", "取消"):
+            b = bar.get_by_role("button", name=label).bounding_box()
+            if b["width"] < 44 or b["height"] < 44:
+                raise StepError(f"the button {label} is {b['width']}x{b['height']}, under 44x44")
+        for i in (0, 1):
+            b = units.nth(i).bounding_box()
+            if b["y"] + b["height"] > box["y"]:
+                raise StepError(f"unit {i} is under the bar")
+        size = p.evaluate(
+            "e => parseFloat(getComputedStyle(e).fontSize)", units.nth(0).element_handle()
+        )
+        if size < 18:
+            raise StepError(f"the transcript text is {size}px, under 18px")
+        if not (bar.locator(".transcript-range").inner_text() or "").strip():
+            raise StepError("the bar shows no time range")
+        shot("transcript-phone-select")
+
+        # 取消 clears the selection.
+        bar.get_by_role("button", name="取消").tap()
+        states(False, False)
+
+        # A swipe over the transcript selects nothing.
+        swipe(0)
+        states(False, False)
+        stays_at(0.6, "a swipe")
+
+        # A tap outside the transcript clears the selection.
+        long_press(1)
+        states(False, True)
+        p.touchscreen.tap(4, 4)
+        states(False, False)
+
+        # 删除所选 cuts both units.
+        select_both()
+        bar.get_by_role("button", name="删除所选").tap()
+        states(False, False)
+        check_cut(True, "删除所选")
+        shot("transcript-phone-cut")
+
+        # 恢复所选 restores them.
+        select_both()
+        bar.get_by_role("button", name="恢复所选").tap()
+        states(False, False)
+        check_cut(False, "恢复所选")
+        shot("transcript-phone-restore")
+
+        # Every pointer event of the step came from a finger.
+        types = set(p.evaluate("window.__pointerTypes"))
+        if not types or types - {"touch"}:
+            raise StepError(f"the step saw pointer types {sorted(types)}, want only touch")
+
     def review(self) -> None:
         p = self.page
         root = p.locator(".review").first
@@ -785,6 +985,7 @@ class Check:
             ("load error and retry", self.retry),
             ("transcript: show, seek, use as script", self.transcript),
             ("transcript: select, cut, restore", self.transcript_select),
+            ("transcript: phone select, cut, restore", self.transcript_phone),
             ("render", self.render),
         ):
             self.step(name, fn)
@@ -820,6 +1021,9 @@ def main(argv: list[str] | None = None) -> int:
     old_files = [out / "summary.md"]
     for name in ("project", "review", "transcript", "render"):
         old_files += [out / f"{name}-{width}.png" for width in (WIDE, NARROW)]
+    old_files += [
+        out / f"transcript-phone-{state}-{NARROW}.png" for state in ("select", "cut", "restore")
+    ]
     for old in old_files:
         old.unlink(missing_ok=True)
     # Ctrl-C, TERM and HUP (a closed terminal) all unwind through the finally blocks below.
