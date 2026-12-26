@@ -213,7 +213,7 @@ The panel has a section **识别文本** (the transcript) under the preview cont
   - A vertical scroll never makes or changes a selection. A move of more than 10 px cancels the long press.
   - A touch selection opens a small menu at the selection. The menu has 删除, 恢复, 试听, 取消 and the time range.
   - The menu is part of the page (`position: absolute` in the transcript box). It does not depend on the browser toolbar or the viewport.
-  - The menu is above the first selected unit. When there is no room above, it is below the last selected unit. It follows the selection when the page or the text scrolls.
+  - The menu goes to the first of these places that is on the screen and covers no unit: above the first selected unit, below the last selected unit, above the transcript text box, below the transcript text box. So a tap on a unit never hits a menu button. The menu follows the selection when the page or the text scrolls.
   - A tap on another unit extends the selection and moves the menu. Each menu button is at least 44x44 CSS px.
   - The action group in the page flow (删除所选, 恢复所选, 试听所选, 取消) shows under 识别文本 on every screen while a selection exists. A screen reader announces this group. The menu has `aria-hidden="true"` and its buttons are out of the tab order. A mouse selection opens no menu.
   - At 40rem or less, the transcript text is 18 px or larger.
