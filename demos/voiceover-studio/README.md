@@ -16,6 +16,46 @@ go run ./cmd/server
 
 Open `http://127.0.0.1:8080`. The start page lists the projects, has a form to make a project and links to the settings page.
 
+## Run with Docker
+
+You need only a Docker engine, for example [OrbStack](https://orbstack.dev) or Docker Desktop. The image holds the server, `ffmpeg` with `libmp3lame`, `ffprobe` and `whisper-cli`. You need no Go, `ffmpeg` or whisper.cpp on the host.
+
+Run these commands in this folder:
+
+| Task | Command |
+|---|---|
+| Start (and build) | `docker compose up -d --build` |
+| Read the logs | `docker compose logs -f` |
+| Stop | `docker compose down` |
+| Rebuild after a change | `docker compose up -d --build` |
+
+Open `http://127.0.0.1:8080`. Compose publishes the port on the loopback interface of the host only. Other computers on the network cannot reach it. OrbStack uses the same commands, because it provides the `docker` command.
+
+The server runs as a user that is not root. It listens on `0.0.0.0:8080` inside the container. Level 0 works with no other setup.
+
+**Data.** The named volume `data` holds the data folder (`/data`). The data stays after `docker compose down` and `docker compose up -d`. To remove all projects, recordings and renders, run `docker compose down -v`.
+
+**Level 1 (whisper.cpp).** The image holds no model file.
+
+1. Make the folder `models` in this folder with `mkdir models`. Do this before the first `docker compose up`. If the folder does not exist, a Linux engine makes it as root, and you cannot copy a file into it. Put a model file in the folder, for example `ggml-base.bin`. Compose mounts the folder read-only at `/models`.
+2. Make a file named `.env` in this folder with these lines:
+
+```text
+VOICEOVER_STUDIO_ASR_PROVIDER=whisper_cpp
+VOICEOVER_STUDIO_ASR_MODEL=/models/ggml-base.bin
+VOICEOVER_STUDIO_ASR_LANGUAGE=en
+```
+
+3. Run `docker compose up -d`. Compose reads `.env` and recreates the container.
+
+Git ignores `models/` and `.env`. The language line is optional. You can set the same values in a mounted `config.local.toml` instead of `.env`.
+
+On an x86-64 host, the `whisper-cli` in the image needs a CPU with AVX2. Without AVX2, level 1 stops on the first transcription. Level 0 does not use `whisper-cli`. On Apple Silicon (arm64) this does not apply.
+
+**Level 2 (LLM).** `compose.yaml` sets `VOICEOVER_STUDIO_LLM_BASE_URL` to `http://host.docker.internal:11434/v1` and maps `host.docker.internal` to the host. Start [Ollama](https://ollama.com) on the host. Open `/settings`. The state must be "available". OrbStack and Docker Desktop reach services on the host loopback interface. On a plain Linux engine, Ollama must listen on an interface that the Docker bridge can reach. Set `OLLAMA_HOST=0.0.0.0:11434` for Ollama before you start it. That setting also opens Ollama to your network, so limit it with a firewall.
+
+**Optional `config.local.toml`.** Make the file in this folder first. Then remove the `#` from the `config.local.toml` line in `compose.yaml`. Compose mounts the file read-only at `/app/config.local.toml`. Do not mount a file that does not exist: Docker makes a folder in its place and the server stops at start. Environment variables from Compose override this file.
+
 ## Record
 
 1. Make a project on the start page. Open the project.

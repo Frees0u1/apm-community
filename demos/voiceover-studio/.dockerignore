@@ -1,0 +1,11 @@
+data/
+server
+config.local.toml
+models/
+.env
+.git
+Dockerfile
+compose.yaml
+*.test
+*.out
+coverage.*

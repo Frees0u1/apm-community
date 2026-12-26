@@ -1,3 +1,5 @@
 config.local.toml
 /data/
 /server
+/models/
+.env
