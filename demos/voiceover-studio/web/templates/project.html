@@ -58,6 +58,15 @@
             <button type="button" class="transcript-audition-selected btn-secondary">试听所选</button>
             <button type="button" class="transcript-cancel btn-secondary">取消</button>
           </div>
+          <div class="transcript-menu" aria-hidden="true" hidden>
+            <span class="transcript-range muted"></span>
+            <div class="transcript-menu-actions">
+              <button type="button" tabindex="-1" data-act="cut" class="btn-secondary">删除</button>
+              <button type="button" tabindex="-1" data-act="restore" class="btn-secondary">恢复</button>
+              <button type="button" tabindex="-1" data-act="audition" class="btn-secondary">试听</button>
+              <button type="button" tabindex="-1" data-act="cancel" class="btn-secondary">取消</button>
+            </div>
+          </div>
           <div class="row">
             <button type="button" class="transcript-use btn-secondary" disabled>用作脚本</button>
           </div>

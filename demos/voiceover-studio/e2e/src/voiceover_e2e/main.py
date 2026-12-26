@@ -25,6 +25,9 @@ from voiceover_e2e.server import make_audio, module_dir, running_studio, work_di
 
 WIDE = 1280
 NARROW = 390
+# The gap between the selection menu and the selected units: MENU_GAP in transcript.js.
+MENU_GAP = 6
+GAP_SLACK = 3
 SHORT_MS = 15_000
 RECORD_MS = 40_000
 DETECT_MS = 90_000
@@ -105,6 +108,8 @@ def to_output(cuts: list[tuple[float, float]], t: float) -> float:
 
 class Check:
     def __init__(self, pw: Playwright, base: str, out: Path, wav: Path, webm: Path, headed: bool):
+        self.pw = pw
+        self.headed = headed
         self.base = base
         self.out = out
         self.webm = webm
@@ -526,15 +531,30 @@ class Check:
         restore_all("恢复所选 after the double Delete key")
 
     def transcript_phone(self) -> None:
+        """The phone edit in Chromium."""
+        self._phone(self.browser, "chromium")
+
+    def transcript_phone_webkit(self) -> None:
+        """The phone edit in WebKit, the engine of every browser on an iPhone."""
+        browser = self.pw.webkit.launch(headless=not self.headed)
+        try:
+            self._phone(browser, "webkit")
+        finally:
+            browser.close()
+
+    def _phone(self, browser, engine: str) -> None:
         """At 390 px, in a touch context, the user does the whole edit with taps and long presses.
 
         The context has a touch screen and no mouse. A listener in the page records the
         type of every pointer event, and the step fails if one is a mouse event. Playwright
-        sends a tap as a touch. A long press and a swipe need the raw touch events, so
-        they go through the DevTools protocol. The step opens the same project as the
-        desktop steps and uses the same page-problem handlers.
+        sends a tap as a touch. In Chromium, a long press and a swipe need the raw touch
+        events, so they go through the DevTools protocol. WebKit has no DevTools protocol:
+        there the step sends pointer events with pointerType "touch" from the page. They are
+        synthetic (isTrusted is false), and the page code does not check that. A manual check
+        on an iPhone covers real input. The step opens the same project as the desktop
+        steps and uses the same page-problem handlers.
         """
-        ctx = self.browser.new_context(
+        ctx = browser.new_context(
             viewport={"width": NARROW, "height": 844},
             has_touch=True,
             is_mobile=True,
@@ -557,22 +577,24 @@ class Check:
             p.on("pageerror", lambda e: self.issues.append(f"page error: {e}"))
             p.on("requestfailed", self._failed)
             p.on("response", self._response)
-            self._phone_edit(ctx, p)
+            self._phone_edit(ctx, p, engine)
         finally:
             ctx.close()
 
-    def _phone_edit(self, ctx, p: Page) -> None:
+    def _phone_edit(self, ctx, p: Page, engine: str) -> None:
         p.goto(self.page.url)
         root = p.locator(".review").first
         root.locator(".review-open").tap()
         units = root.locator(".transcript-unit")
         expect(units).to_have_count(2)
+        # The action group in the page flow, and the menu at the selection.
         bar = root.locator(".transcript-actions")
+        menu = root.locator(".transcript-menu")
         selected = re.compile(r"transcript-selected")
         cut = re.compile(r"transcript-cut")
         mids = (0.25, 0.8)
         root.locator('.preview-mode[data-mode="source"]').tap()
-        cdp = ctx.new_cdp_session(p)
+        cdp = ctx.new_cdp_session(p) if engine == "chromium" else None
 
         def segments() -> list[dict]:
             return ctx.request.get(self.base + root.get_attribute("data-edl")).json()["segments"]
@@ -584,27 +606,69 @@ class Check:
 
         def centre(i: int) -> tuple[float, float]:
             units.nth(i).scroll_into_view_if_needed()
+            # The nested text box and the page both scroll. Centre the unit in both, so the
+            # point that a synthetic WebKit event uses is on the unit.
+            units.nth(i).evaluate("e => e.scrollIntoView({ block: 'center' })")
+            p.wait_for_timeout(50)
             b = units.nth(i).bounding_box()
             return b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
 
         def touch(kind: str, points: list[dict]) -> None:
             cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
 
+        def pointer(kind: str, i: int, dy: float = 0) -> None:
+            # WebKit only: a synthetic pointer event of a finger, sent to unit i at the
+            # centre of the unit, moved by dy px.
+            units.nth(i).evaluate(
+                """(e, [kind, dy]) => {
+                    const r = e.getBoundingClientRect();
+                    e.dispatchEvent(new PointerEvent(kind, {
+                        bubbles: true, cancelable: true, composed: true, pointerType: "touch",
+                        pointerId: 7, isPrimary: true, button: 0,
+                        buttons: kind === "pointerup" ? 0 : 1,
+                        clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 + dy }));
+                }""",
+                [kind, dy],
+            )
+
         def long_press(i: int) -> None:
             x, y = centre(i)
-            touch("touchStart", [{"x": x, "y": y}])
-            p.wait_for_timeout(700)
-            touch("touchEnd", [])
+            if cdp:
+                touch("touchStart", [{"x": x, "y": y}])
+            else:
+                pointer("pointerdown", i)
+            # A browser may send a mouse move at an old mouse position after a scroll, while
+            # the finger is down. That move must not cancel the long press.
+            p.wait_for_timeout(100)
+            p.evaluate(
+                """() => document.dispatchEvent(new PointerEvent("pointermove", {
+                    bubbles: true, pointerType: "mouse", pointerId: 1, clientX: 2, clientY: 2 }))"""
+            )
+            # The page waits LONG_PRESS_MS (400 ms) before it selects.
+            p.wait_for_timeout(600)
+            if cdp:
+                touch("touchEnd", [])
+            else:
+                pointer("pointerup", i)
 
         def swipe(i: int) -> None:
             x, y = centre(i)
-            touch("touchStart", [{"x": x, "y": y}])
+            if cdp:
+                touch("touchStart", [{"x": x, "y": y}])
+            else:
+                pointer("pointerdown", i)
             for step in range(1, 7):
-                touch("touchMove", [{"x": x, "y": y - 8 * step}])
+                if cdp:
+                    touch("touchMove", [{"x": x, "y": y - 8 * step}])
+                else:
+                    pointer("pointermove", i, -8 * step)
                 p.wait_for_timeout(20)
             # The finger stays down longer than a long press. A scroll must not select.
             p.wait_for_timeout(700)
-            touch("touchEnd", [])
+            if cdp:
+                touch("touchEnd", [])
+            else:
+                pointer("pointerup", i, -48)
 
         def states(*want: bool) -> None:
             for i, w in enumerate(want):
@@ -613,7 +677,9 @@ class Check:
                     if w
                     else expect(units.nth(i)).not_to_have_class
                 )(selected)
-            (expect(bar).to_be_visible if any(want) else expect(bar).to_be_hidden)()
+            # The page-flow group and the menu show and hide together.
+            for group in (bar, menu):
+                (expect(group).to_be_visible if any(want) else expect(group).to_be_hidden)()
 
         def stays_at(want: float, what: str) -> None:
             try:
@@ -630,8 +696,8 @@ class Check:
                 raise StepError(f"{what}: the stored EDL covers the units as {got}, want {want}")
 
         def shot(name: str) -> None:
-            # A page screenshot, not an element one: only the page shows the fixed bar.
-            path = self.out / f"{name}-{NARROW}.png"
+            # A page screenshot, not an element one: only the page shows the menu on the text.
+            path = self.out / f"{name}-{NARROW}{'' if engine == 'chromium' else '-' + engine}.png"
             p.screenshot(path=path)
             self.shots.append(path)
             print(f"screenshot {path}", flush=True)
@@ -662,37 +728,30 @@ class Check:
         states(True, True)
         stays_at(0.6, "a tap inside the selection")
 
-        # The bar sits at the bottom, inside the screen. Its buttons are easy to hit and
-        # the selected units are above it.
-        box = bar.bounding_box()
-        height = p.evaluate("window.innerHeight")
-        if box["y"] + box["height"] > height + 0.5:
-            raise StepError(
-                f"the bar ends at {box['y'] + box['height']}, below the screen at {height}"
-            )
-        if abs(box["y"] + box["height"] - height) > 40:
-            raise StepError("the bar is not at the bottom of the screen")
-        if box["x"] < 0 or box["x"] + box["width"] > NARROW + 0.5:
-            raise StepError("the bar is wider than the screen")
-        for label in ("删除所选", "恢复所选", "试听所选", "取消"):
-            b = bar.get_by_role("button", name=label).bounding_box()
-            if b["width"] < 44 or b["height"] < 44:
-                raise StepError(f"the button {label} is {b['width']}x{b['height']}, under 44x44")
-        for i in (0, 1):
-            b = units.nth(i).bounding_box()
-            if b["y"] + b["height"] > box["y"]:
-                raise StepError(f"unit {i} is under the bar")
+        # The menu is at the selection: inside the screen, not fixed, not over the selected
+        # units, and its buttons are easy to hit.
+        self._check_menu(p, bar)
         size = p.evaluate(
             "e => parseFloat(getComputedStyle(e).fontSize)", units.nth(0).element_handle()
         )
         if size < 18:
             raise StepError(f"the transcript text is {size}px, under 18px")
-        if not (bar.locator(".transcript-range").inner_text() or "").strip():
-            raise StepError("the bar shows no time range")
         shot("transcript-phone-select")
 
-        # 取消 clears the selection.
-        bar.get_by_role("button", name="取消").tap()
+        # A scroll of the page moves the menu with the selection: it keeps its place
+        # next to the units, above or below, still inside the screen.
+        # The step fails when the page did not scroll: then the check would prove nothing.
+        before = p.evaluate("window.scrollY")
+        p.evaluate("window.scrollBy(0, 60)")
+        if p.evaluate("window.scrollY") == before:
+            p.evaluate("window.scrollBy(0, -60)")
+        p.wait_for_timeout(100)
+        if p.evaluate("window.scrollY") == before:
+            raise StepError("the page did not scroll, so the scroll check proves nothing")
+        self._check_menu(p, bar)
+
+        # 取消 in the menu clears the selection.
+        menu.locator('[data-act="cancel"]').tap()
         states(False, False)
 
         # A swipe over the transcript selects nothing.
@@ -723,24 +782,166 @@ class Check:
         states(False, False)
         p.evaluate("window.removeEventListener('click', window.__blockClick, true)")
 
+        # A tap on a menu button must not leave the focus in the aria-hidden menu.
+        # 试听 keeps the selection, so the menu stays open with the focus moved out.
+        select_both()
+        menu.locator('[data-act="audition"]').tap()
+        states(True, True)
+        if p.evaluate("!!document.activeElement.closest('[aria-hidden=\"true\"]')"):
+            raise StepError("the focus stays in the aria-hidden menu after a tap on 试听")
+        menu.locator('[data-act="cancel"]').tap()
+        states(False, False)
+
         # 删除所选 cuts both units.
         select_both()
-        bar.get_by_role("button", name="删除所选").tap()
+        menu.locator('[data-act="cut"]').tap()
         states(False, False)
-        check_cut(True, "删除所选")
+        check_cut(True, "删除 in the menu")
         shot("transcript-phone-cut")
 
-        # 恢复所选 restores them.
+        # 恢复所选 in the page-flow group restores them.
         select_both()
         bar.get_by_role("button", name="恢复所选").tap()
         states(False, False)
         check_cut(False, "恢复所选")
         shot("transcript-phone-restore")
 
+        # With text around the selection, the menu must not sit on a unit that the user can
+        # still tap. The step adds filler units (not part of the transcript data), first
+        # before the two real units, then after them. A tap on a filler does nothing.
+        def filler(where: str) -> None:
+            p.evaluate(
+                """(where) => {
+                    const t = document.querySelector(".review .transcript-text");
+                    const at = where === "before" ? t.firstChild : null;
+                    for (let i = 0; i < 80; i++) {
+                        const b = document.createElement("button");
+                        b.type = "button";
+                        b.className = "transcript-unit";
+                        b.dataset.filler = "1";
+                        b.textContent = "filler" + i;
+                        t.insertBefore(b, at);
+                        t.insertBefore(document.createTextNode(" "), at);
+                    }
+                }""",
+                where,
+            )
+
+        units = root.locator(".transcript-unit:not([data-filler])")
+        for where in ("before", "after"):
+            filler(where)
+            select_both()
+            self._check_menu(p, bar, adjacent=where == "before")
+            menu.locator('[data-act="cancel"]').tap()
+            states(False, False)
+
         # Every pointer event of the step came from a finger.
         types = set(p.evaluate("window.__pointerTypes"))
         if not types or types - {"touch"}:
             raise StepError(f"the step saw pointer types {sorted(types)}, want only touch")
+
+    def _check_menu(self, p: Page, bar, adjacent: bool = True) -> None:
+        """The selection menu and the page-flow action group, while two units are selected.
+
+        The menu covers no unit that shows. With adjacent set, it also touches the
+        selection: its bottom edge is MENU_GAP px above the first selected unit, or its
+        top edge is MENU_GAP px below the last one. Without it, the menu may sit at the
+        edge of the text box, because text above and below the selection leaves no room.
+        """
+        info = p.evaluate(
+            """() => {
+                const box = (e) => { const x = e.getBoundingClientRect();
+                    return { x: x.left, y: x.top, w: x.width, h: x.height }; };
+                const root = document.querySelector(".review");
+                const menu = root.querySelector(".transcript-menu");
+                const bar = root.querySelector(".transcript-actions");
+                const text = root.querySelector(".transcript-text");
+                const cut = [...root.querySelectorAll(
+                    '.transcript-cut-selected, [data-act="cut"]')];
+                return {
+                    menu: box(menu),
+                    menuPos: getComputedStyle(menu).position,
+                    barPos: getComputedStyle(bar).position,
+                    bar: box(bar),
+                    text: box(text),
+                    transcript: box(root.querySelector(".transcript")),
+                    selected: [...root.querySelectorAll(".transcript-selected")].map(box),
+                    units: [...root.querySelectorAll(".transcript-unit")].map(box),
+                    buttons: [...menu.querySelectorAll("button")].map(
+                        (e) => ({ label: e.textContent, tab: e.tabIndex, ...box(e) })),
+                    range: menu.querySelector(".transcript-range").textContent.trim(),
+                    width: window.innerWidth,
+                    height: window.innerHeight,
+                    menuHidden: !!menu.closest('[aria-hidden="true"]'),
+                    announced: cut.filter((e) => !e.closest('[aria-hidden="true"]')).length,
+                };
+            }"""
+        )
+        m = info["menu"]
+        if info["menuPos"] == "fixed" or info["barPos"] == "fixed":
+            raise StepError(f"a fixed action group: menu {info['menuPos']}, bar {info['barPos']}")
+        if info["menuPos"] != "absolute":
+            raise StepError(f"the menu position is {info['menuPos']}, want absolute")
+        if m["x"] < -0.5 or m["x"] + m["w"] > info["width"] + 0.5:
+            raise StepError(f"the menu is wider than the screen: x {m['x']}, width {m['w']}")
+        if m["y"] < -0.5 or m["y"] + m["h"] > info["height"] + 0.5:
+            raise StepError(f"the menu is outside the visible area: y {m['y']}, height {m['h']}")
+        t = info["transcript"]
+        if m["x"] < t["x"] - 0.5 or m["x"] + m["w"] > t["x"] + t["w"] + 0.5:
+            raise StepError("the menu leaves the transcript box sideways")
+        # The menu covers no unit that shows: a tap on that unit would hit a menu button.
+        text = info["text"]
+        for i, s in enumerate(info["units"]):
+            # The text box clips a unit. Only the part inside the box shows.
+            top = max(s["y"], text["y"])
+            bottom = min(s["y"] + s["h"], text["y"] + text["h"])
+            if bottom <= top:
+                continue
+            s = {**s, "y": top, "h": bottom - top}
+            apart = (
+                m["y"] + m["h"] <= s["y"] + 0.5
+                or s["y"] + s["h"] <= m["y"] + 0.5
+                or m["x"] + m["w"] <= s["x"] + 0.5
+                or s["x"] + s["w"] <= m["x"] + 0.5
+            )
+            if not apart:
+                raise StepError(f"the menu covers the unit {i}: menu {m}, unit {s}, text {text}")
+        if adjacent:
+            first, last = info["selected"][0], info["selected"][-1]
+            gap_above = first["y"] - (m["y"] + m["h"])
+            gap_below = m["y"] - (last["y"] + last["h"])
+            near_above = abs(gap_above - MENU_GAP) <= GAP_SLACK
+            near_below = abs(gap_below - MENU_GAP) <= GAP_SLACK
+            if not (near_above or near_below):
+                raise StepError(
+                    f"the menu is not next to the selection: {gap_above:.1f} px above the "
+                    f"first unit, {gap_below:.1f} px below the last, want {MENU_GAP} px"
+                )
+        if not info["menuHidden"]:
+            raise StepError("the menu has no aria-hidden")
+        if info["announced"] != 1:
+            raise StepError(f"{info['announced']} action groups are announced, want 1")
+        labels = [b["label"] for b in info["buttons"]]
+        if labels != ["删除", "恢复", "试听", "取消"]:
+            raise StepError(f"the menu buttons are {labels}")
+        for b in info["buttons"]:
+            if b["w"] < 44 or b["h"] < 44:
+                raise StepError(f"the menu button {b['label']} is {b['w']}x{b['h']}, under 44x44")
+            if b["tab"] != -1:
+                raise StepError(f"the menu button {b['label']} is in the tab order")
+        if not info["range"]:
+            raise StepError("the menu shows no time range")
+        # The group in the page flow is below the text and inside the screen width.
+        bar_box = info["bar"]
+        if bar_box["y"] < info["text"]["y"] + info["text"]["h"] - 0.5:
+            raise StepError("the page-flow action group is not under the transcript text")
+        if bar_box["x"] < -0.5 or bar_box["x"] + bar_box["w"] > info["width"] + 0.5:
+            raise StepError("the page-flow action group is wider than the screen")
+        expect(bar).to_be_visible()
+        for label in ("删除所选", "恢复所选", "试听所选", "取消"):
+            b = bar.get_by_role("button", name=label).bounding_box()
+            if b["width"] < 44 or b["height"] < 44:
+                raise StepError(f"the button {label} is {b['width']}x{b['height']}, under 44x44")
 
     def review(self) -> None:
         p = self.page
@@ -1002,7 +1203,8 @@ class Check:
             ("load error and retry", self.retry),
             ("transcript: show, seek, use as script", self.transcript),
             ("transcript: select, cut, restore", self.transcript_select),
-            ("transcript: phone select, cut, restore", self.transcript_phone),
+            ("transcript: phone menu in Chromium", self.transcript_phone),
+            ("transcript: phone menu in WebKit", self.transcript_phone_webkit),
             ("render", self.render),
         ):
             self.step(name, fn)
@@ -1039,7 +1241,9 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("project", "review", "transcript", "render"):
         old_files += [out / f"{name}-{width}.png" for width in (WIDE, NARROW)]
     old_files += [
-        out / f"transcript-phone-{state}-{NARROW}.png" for state in ("select", "cut", "restore")
+        out / f"transcript-phone-{state}-{NARROW}{suffix}.png"
+        for state in ("select", "cut", "restore")
+        for suffix in ("", "-webkit")
     ]
     for old in old_files:
         old.unlink(missing_ok=True)

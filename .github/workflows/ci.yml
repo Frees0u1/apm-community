@@ -75,9 +75,9 @@ jobs:
       - name: Install the check tool
         if: steps.changes.outputs.run == 'true'
         run: uv sync --all-packages --locked
-      - name: Install Chromium
+      - name: Install Chromium and WebKit
         if: steps.changes.outputs.run == 'true'
-        run: uv run playwright install --with-deps chromium
+        run: uv run playwright install --with-deps chromium webkit
       - name: Browser check of the main flow
         if: steps.changes.outputs.run == 'true'
         run: uv run voiceover-e2e
