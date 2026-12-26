@@ -34,14 +34,18 @@
           <div class="review-wave"></div>
           <div class="review-playhead" hidden></div>
         </div>
-        <div class="preview row" role="group" aria-label="试听">
+        <div class="preview" role="group" aria-label="试听">
           <button type="button" class="preview-play btn-secondary">播放</button>
-          <button type="button" class="preview-mode btn-secondary" data-mode="source" aria-pressed="false">原声</button>
-          <button type="button" class="preview-mode btn-secondary" data-mode="cleaned" aria-pressed="true">处理后</button>
-          <input type="range" class="preview-seek" min="0" max="0" step="0.1" value="0" disabled aria-label="播放位置" aria-valuetext="0:00.00 / 0:00.00">
+          <span class="preview-modes">
+            <button type="button" class="preview-mode btn-secondary" data-mode="source" aria-pressed="false">原声</button>
+            <button type="button" class="preview-mode btn-secondary" data-mode="cleaned" aria-pressed="true">处理后</button>
+          </span>
           <span class="preview-pos muted">0:00.00 / 0:00.00</span>
-          <span class="preview-status muted" role="status"></span>
-          <button type="button" class="preview-retry btn-secondary" hidden>重试</button>
+          <input type="range" class="preview-seek" min="0" max="0" step="0.1" value="0" disabled aria-label="播放位置" aria-valuetext="0:00.00 / 0:00.00">
+          <span class="preview-note">
+            <span class="preview-status muted" role="status"></span>
+            <button type="button" class="preview-retry btn-secondary" hidden>重试</button>
+          </span>
         </div>
         <div class="transcript">
           <h5 class="transcript-title">识别文本</h5>
@@ -69,13 +73,15 @@
   <li class="muted">还没有录音。</li>
   {{end}}
 </ul>{{end}}
-{{define "render-result"}}<p>处理前 {{.Before}} &middot; 处理后 {{.After}}</p>
-<audio controls preload="none" src="/api/projects/{{.PID}}/renders/{{.ID}}/stream"></audio>
-<p class="row">
-  <a href="/api/projects/{{.PID}}/renders/{{.ID}}/download?format=wav" download>下载 WAV</a>
-  <a href="/api/projects/{{.PID}}/renders/{{.ID}}/download?format=mp3" download>下载 MP3</a>
-</p>{{end}}
-{{define "render-error"}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{define "render-result"}}<div class="render-card">
+  <p class="render-summary"><span class="render-stat">处理前 {{.Before}}</span><span class="render-arrow" aria-hidden="true">&rarr;</span><span class="render-stat render-stat-after">处理后 {{.After}}</span></p>
+  <audio controls preload="none" src="/api/projects/{{.PID}}/renders/{{.ID}}/stream"></audio>
+  <p class="render-downloads">
+    <a class="btn-link btn-link-primary" href="/api/projects/{{.PID}}/renders/{{.ID}}/download?format=wav" download>下载 WAV</a>
+    <a class="btn-link" href="/api/projects/{{.PID}}/renders/{{.ID}}/download?format=mp3" download>下载 MP3</a>
+  </p>
+</div>{{end}}
+{{define "render-error"}}<p class="error render-error" role="alert">{{.}}</p>{{end}}
 {{define "polish-button"}}<button type="button" id="polish-btn" class="btn-secondary"{{if .Available}} hx-post="/projects/{{.ID}}/polish" hx-target="#polish-panel" hx-swap="innerHTML" hx-disabled-elt="this"{{else}} disabled{{end}}>润色脚本</button>
 {{if not .Available}}<span class="muted">LLM 服务不可用。</span>{{end}}{{end}}
 {{define "polish-error"}}<p class="error" role="alert">{{.Message}}</p>{{end}}
