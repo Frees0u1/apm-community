@@ -196,6 +196,15 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .transcript-unit { display: inline; margin: 0; padding: 0 0.1em; border: 0; border-radius: 3px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .transcript-unit:hover { background: rgba(59, 130, 246, 0.15); }
 .transcript-unit.transcript-cut { text-decoration: line-through; color: #8a8f98; }
+.transcript-unit { user-select: none; -webkit-user-select: none; transition: background-color 0.12s ease-out; }
+.transcript-unit.transcript-selected { background: rgba(37, 99, 235, 0.25); }
+.transcript-unit.transcript-suggested { text-decoration: underline dotted; text-decoration-color: rgb(124, 58, 237); text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
+.transcript-unit.transcript-cut.transcript-suggested { text-decoration: line-through; }
+.transcript-text:focus-visible { outline: 2px solid rgba(37, 99, 235, 0.6); outline-offset: 1px; }
+.transcript-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.5rem 0; }
+.transcript-actions[hidden] { display: none; }
+.transcript-range { margin-right: 0.25rem; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .transcript-unit { transition: none; } }
 .transcript-note { margin: 0.25rem 0; }
 .review-list { list-style: none; margin: 0.75rem 0 0; padding: 0; font-size: 0.9rem; font-variant-numeric: tabular-nums; border: 1px solid #e3e3e3; border-radius: 8px; background: #fff; overflow: hidden; }
 .review-list:empty { display: none; }

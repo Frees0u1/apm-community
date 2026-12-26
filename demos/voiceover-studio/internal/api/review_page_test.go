@@ -23,6 +23,8 @@ func TestProjectPageHasReviewPanel(t *testing.T) {
 		`data-edl="` + base + `/edl.json"`,
 		`data-decision="` + base + `/edl/decision"`,
 		`data-cut="` + base + `/edl/cut"`,
+		`data-restore="` + base + `/edl/restore"`,
+		`class="transcript-actions"`,
 		"/static/vendor/wavesurfer/wavesurfer.min.js",
 		"/static/vendor/wavesurfer/regions.min.js",
 		"/static/review.js",

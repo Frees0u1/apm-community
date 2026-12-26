@@ -1,6 +1,8 @@
 // Transcript: shows the text that the speech stage recognized for one recording.
-// A unit inside an applied cut has a strike-through. A click on a unit asks the
-// preview to move to its time. The button "用作脚本" stores the text as the script.
+// A unit inside an applied cut has a strike-through. A unit inside a suggestion that
+// is not applied has a dotted underline. A click on a unit asks the preview to move
+// to its time. A drag, or a click and a shift-click, selects units: see "Selection".
+// The button "用作脚本" stores the text as the script.
 //
 // The panel gets transcript.json only after a detection ends, or when the review
 // panel shows an EDL for the first time. So a page with no detection makes no
@@ -28,7 +30,7 @@
   function state(root) {
     var st = panels.get(root);
     if (!st) {
-      st = { stale: true, loading: false, units: [], text: "", removed: [] };
+      st = { stale: true, loading: false, units: [], text: "", removed: [], suggested: [], sel: null, pending: false };
       panels.set(root, st);
     }
     return st;
@@ -47,11 +49,26 @@
     return out;
   }
 
+  // suggested() lists the intervals of suggestions that have no decision yet.
+  function suggested(edl) {
+    var out = [];
+    edl.segments.forEach(function (s) {
+      if (!s.decision && s.suggestion) out.push({ start: s.start, end: s.end });
+    });
+    return out;
+  }
+
+  function inside(list, mid) {
+    return list.some(function (r) { return mid >= r.start && mid < r.end; });
+  }
+
   function mark(st) {
     st.units.forEach(function (u) {
       var mid = (u.start + u.end) / 2;
-      var cut = st.removed.some(function (r) { return mid >= r.start && mid < r.end; });
+      var cut = inside(st.removed, mid);
       u.node.classList.toggle("transcript-cut", cut);
+      // A suggestion that is not applied gets its own mark, unless an applied cut covers the unit.
+      u.node.classList.toggle("transcript-suggested", !cut && inside(st.suggested, mid));
     });
   }
 
@@ -67,6 +84,9 @@
     var p = parts(root);
     st.units = [];
     st.text = "";
+    st.sel = null;
+    st.anchor = undefined;
+    paint(root, st);
     p.text.replaceChildren();
     p.note.textContent = msg;
     p.note.hidden = !msg;
@@ -78,6 +98,8 @@
     p.text.replaceChildren();
     p.note.hidden = true;
     st.units = [];
+    st.sel = null;
+    st.anchor = undefined;
     st.text = data.text || "";
     var prev = "";
     data.units.forEach(function (u) {
@@ -94,6 +116,7 @@
     });
     p.use.disabled = !st.text;
     mark(st);
+    paint(root, st);
   }
 
   function load(root) {
@@ -143,12 +166,132 @@
     if (!ev.detail) {
       st.stale = true;
       st.removed = [];
+      st.suggested = [];
       showNote(root, st, "还没有找到停顿,所以没有识别文本。");
       return;
     }
     st.removed = removed(ev.detail);
+    st.suggested = suggested(ev.detail);
+    st.duration = ev.detail.source_duration;
     mark(st);
     if (st.stale) load(root);
+  });
+
+  // --- Selection -------------------------------------------------------------
+  // The user selects a run of adjacent units with a drag, or with a click and then a
+  // shift-click. The range runs from the start of the first unit to the end of the last.
+  // A press that stays on one unit, with no shift key, is a plain click: it seeks.
+  // The actions send "transcript:edit" and "transcript:audition". review.js sends the
+  // request through its send(), and preview.js plays. Both are in other files.
+
+  function indexOf(st, node) {
+    var unit = node && node.closest ? node.closest(".transcript-unit") : null;
+    for (var i = 0; i < st.units.length; i++) {
+      if (st.units[i].node === unit) return i;
+    }
+    return -1;
+  }
+
+  function range(st) {
+    if (!st.sel) return null;
+    var first = st.units[st.sel.lo];
+    var last = st.units[st.sel.hi];
+    if (!first || !last) return null;
+    var end = last.end;
+    if (typeof st.duration === "number") end = Math.min(end, st.duration);
+    return { start: Math.max(0, first.start), end: end };
+  }
+
+  function paint(root, st) {
+    var r = range(st);
+    st.units.forEach(function (u, i) {
+      u.node.classList.toggle("transcript-selected", !!st.sel && i >= st.sel.lo && i <= st.sel.hi);
+    });
+    var bar = root.querySelector(".transcript-actions");
+    if (!bar) return;
+    bar.hidden = !r;
+    if (r) bar.querySelector(".transcript-range").textContent = r.start.toFixed(2) + " - " + r.end.toFixed(2) + " 秒";
+  }
+
+  function select(root, st, a, b) {
+    st.anchor = a;
+    st.sel = { lo: Math.min(a, b), hi: Math.max(a, b) };
+    paint(root, st);
+  }
+
+  function clear(root, st) {
+    st.sel = null;
+    paint(root, st);
+  }
+
+  // act sends one edit or audition for the selection. The selection stays until the
+  // edit succeeds, so a busy or failed request can be tried again.
+  function act(root, st, action) {
+    var r = range(st);
+    if (!r || !(r.start < r.end)) return;
+    if (action === "audition") {
+      root.dispatchEvent(new CustomEvent("transcript:audition", { bubbles: true, detail: r }));
+      return;
+    }
+    st.pending = true;
+    root.dispatchEvent(new CustomEvent("transcript:edit", {
+      bubbles: true, detail: { action: action, start: r.start, end: r.end }
+    }));
+  }
+
+  // review.js tells the result of each request it sends.
+  document.addEventListener("review:sent", function (ev) {
+    var root = ev.target;
+    if (!root || !root.classList || !root.classList.contains("review")) return;
+    var st = state(root);
+    if (!st.pending) return;
+    st.pending = false;
+    if (ev.detail && ev.detail.ok) clear(root, st);
+  });
+
+  var DRAG_PX = 3;
+  var press = null;
+
+  document.addEventListener("pointerdown", function (ev) {
+    press = null;
+    if (ev.button !== 0 || !ev.target.closest) return;
+    var root = ev.target.closest(".review");
+    if (!root) return;
+    var st = state(root);
+    var i = indexOf(st, ev.target);
+    if (i < 0 || ev.shiftKey) return;
+    press = { root: root, st: st, from: i, x: ev.clientX, y: ev.clientY, dragged: false };
+  }, true);
+
+  document.addEventListener("pointermove", function (ev) {
+    if (!press) return;
+    var over = document.elementFromPoint(ev.clientX, ev.clientY);
+    var i = indexOf(press.st, over);
+    if (i >= 0 && i !== press.from) press.dragged = true;
+    if (press.dragged && i >= 0) select(press.root, press.st, press.from, i);
+  }, true);
+
+  document.addEventListener("pointerup", function (ev) {
+    var p = press;
+    press = null;
+    if (!p || !p.dragged) return;
+    // The click that follows a drag must not seek.
+    p.st.noClick = true;
+    setTimeout(function () { p.st.noClick = false; }, 0);
+    var text = p.root.querySelector(".transcript-text");
+    if (text) text.focus({ preventScroll: true });
+  }, true);
+
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Delete" && ev.key !== "Backspace") return;
+    var t = ev.target;
+    var text = t.closest && t.closest(".transcript-text");
+    var root = text && text.closest(".review");
+    if (!root) return;
+    var st = state(root);
+    if (!st.sel) return;
+    ev.preventDefault();
+    act(root, st, "cut");
   });
 
   document.addEventListener("click", function (ev) {
@@ -159,12 +302,23 @@
     var st = state(root);
     var unit = t.closest(".transcript-unit");
     if (unit) {
-      var hit = st.units.filter(function (u) { return u.node === unit; })[0];
-      if (hit) {
-        unit.dispatchEvent(new CustomEvent("transcript:seek", { bubbles: true, detail: { time: hit.start } }));
+      var idx = indexOf(st, unit);
+      if (idx < 0 || st.noClick) return;
+      if (ev.shiftKey) {
+        select(root, st, st.anchor === undefined ? idx : st.anchor, idx);
+        var text = root.querySelector(".transcript-text");
+        if (text) text.focus({ preventScroll: true });
+        return;
       }
+      st.anchor = idx;
+      if (st.sel) clear(root, st);
+      unit.dispatchEvent(new CustomEvent("transcript:seek", { bubbles: true, detail: { time: st.units[idx].start } }));
       return;
     }
+    if (t.closest(".transcript-cut-selected")) return act(root, st, "cut");
+    if (t.closest(".transcript-restore-selected")) return act(root, st, "restore");
+    if (t.closest(".transcript-audition-selected")) return act(root, st, "audition");
+    if (t.closest(".transcript-cancel")) return clear(root, st);
     if (!t.closest(".transcript-use") || !st.text) return;
     // The textarea holds the live script, also edits that are not saved.
     var box = document.getElementById("script");

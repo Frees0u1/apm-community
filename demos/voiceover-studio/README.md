@@ -198,6 +198,14 @@ The panel has a section **识别文本** (the transcript) under the preview cont
 
 - The section shows the text that the speech stage recognized. Each unit is a button. A unit that is inside an applied cut has a strike-through. A unit counts as cut when its midpoint is inside an interval that the EDL removes. This is the rule of `Removed` in the `edl` package. A rejected segment, and a suggestion with no decision, are not applied. The marks change after each decision and each manual cut.
 - A click on a unit moves the preview to the start of that unit. This works in 原声 and in 处理后.
+- A unit inside a suggestion that has no decision has a dotted underline in the suggestion color. A unit that an applied cut covers shows only the strike-through.
+- On a desktop, you select a run of adjacent units in one of two ways. Drag from one unit to another. Or click one unit, then hold Shift and click another unit. The range runs from the start of the first unit to the end of the last unit. The selected units have a blue background. A click with no drag and no Shift key only moves the preview and selects nothing.
+- With a selection, an action bar shows the time range and four buttons:
+  - **删除所选** sends `edl/cut` with `{start, end, snap: true}`. The Delete key and the Backspace key do the same while the focus is in the transcript.
+  - **恢复所选** sends `edl/restore` with `{start, end, snap: true}`.
+  - **试听所选** plays the range with 1 s before it and 1 s after it, in the current mode (原声 or 处理后).
+  - **取消** clears the selection.
+- The two edit buttons use the same request path as the other review buttons. While a request runs, the page ignores a second request, and the selection stays so you can try again. After a reply, the selection clears. The transcript marks, the waveform regions, the segment list and the preview follow the new EDL. A preview that plays starts again from the same point. A transcript edit does not clear a drag selection on the waveform.
 - The button **用作脚本** stores the transcript text as the script. It reads the script box on the page, so it also sees edits that are not saved. When the script box is empty, the button saves the transcript at once. When the box is not empty, the button asks first: "用识别文本替换当前脚本?". The button is disabled while no transcript exists.
 - When the speech stage did not run, the section shows the same fixed reason as the detection summary. The reason stays after a page reload.
 - The page asks for `transcript.json` only after a detection ends, or when the panel loads an EDL for the first time. A page with no detection makes no request for a transcript. A recording that was detected before this feature has no transcript until the next detection.
@@ -371,7 +379,7 @@ What the command does:
 
 1. It builds `./cmd/server` into a temporary folder.
 2. It starts the server on a free loopback port. The temporary folder is the working directory, so `config.local.toml` is not read. The data folder is temporary. The ASR and LLM providers are `fake`. No Ollama and no whisper.cpp model are needed.
-3. It runs these steps and prints `ok <step>` for each one: make a project, save the script and reload, record, find pauses (查找停顿), review (审阅) with one accept, one reject and one manual cut, play (播放) in 原声 and 处理后, seek in both modes (the seek bar with a set value and with the arrow key, and a waveform click, each checked against the time from the stored EDL, with the total time and the playhead) and a check that the page made exactly one audio request, load error and retry (the check blocks the `preview` route, sees the message and **重试**, then loads the audio with **重试**), transcript (识别文本: the fake ASR text, a unit click, the cut marks and 用作脚本 with the replace question accepted), and render (渲染) with a check of the WAV and MP3 links. At 390 px wide, each screenshot step also checks that the page does not scroll sideways and that the seek bar is at least 8rem wide.
+3. It runs these steps and prints `ok <step>` for each one: make a project, save the script and reload, record, find pauses (查找停顿), review (审阅) with one accept, one reject and one manual cut, play (播放) in 原声 and 处理后, seek in both modes (the seek bar with a set value and with the arrow key, and a waveform click, each checked against the time from the stored EDL, with the total time and the playhead) and a check that the page made exactly one audio request, load error and retry (the check blocks the `preview` route, sees the message and **重试**, then loads the audio with **重试**), transcript (识别文本: the fake ASR text, a unit click, the cut marks and 用作脚本 with the replace question accepted), transcript selection at 1280 px (a plain click selects nothing, a click and a shift-click select both units, 取消, 删除所选, a mouse drag with 恢复所选, and the Delete key, each checked against the stored EDL and the marks), and render (渲染) with a check of the WAV and MP3 links. At 390 px wide, each screenshot step also checks that the page does not scroll sideways and that the seek bar is at least 8rem wide.
 4. It stops the server and deletes the temporary folders. This also happens after a failure and after Ctrl-C.
 
 The command stops at the first broken step. It prints `FAIL <step>: <reason>` and exits with code 1. These events fail a step:
@@ -390,7 +398,7 @@ ffmpeg -f lavfi -i "sine=frequency=440:duration=7,volume='lt(mod(t,3),1.5)':eval
 
 Recording: Chromium records this file with its fake microphone. If the fake microphone gives no recording, the command sends the same audio (as WebM) to `POST /projects/{id}/recordings`. It prints a `note:` line that says which path it used.
 
-Output: the folder `e2e-out/` in this folder (git ignores it) holds `summary.md` and the screenshots `project-*.png`, `review-*.png`, `transcript-*.png` and `render-*.png`, each at 1280 px and at 390 px width. The command prints each path.
+Output: the folder `e2e-out/` in this folder (git ignores it) holds `summary.md` and the screenshots `project-*.png`, `review-*.png`, `transcript-*.png` (also `transcript-select-*.png`) and `render-*.png`, each at 1280 px and at 390 px width. The command prints each path.
 
 ## Configuration
 

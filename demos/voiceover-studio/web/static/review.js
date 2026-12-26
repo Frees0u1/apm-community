@@ -155,9 +155,15 @@
 
   // send posts one JSON request. It redraws from the reply. On a 409 it shows the
   // server message and loads the EDL again. It never retries.
+  // At the end it sends "review:sent" on the root with {ok}, so a caller such as
+  // transcript.js can keep its state when the request did not succeed.
   function send(root, url, body, isCut) {
     var st = panels.get(root);
-    if (st.busy) return;
+    var ok = false;
+    if (st.busy) {
+      root.dispatchEvent(new CustomEvent("review:sent", { bubbles: true, detail: { ok: false } }));
+      return;
+    }
     st.busy = true;
     root.classList.add("review-busy");
     setStatus(root, "正在保存", false);
@@ -169,6 +175,7 @@
       if (r.ok) {
         return r.json().then(function (edl) {
           show(root, st, edl);
+          ok = true;
           // The new manual cut is in the reply, so the selection has done its job.
           if (isCut) clearSelection(st);
           setStatus(root, "已保存", false);
@@ -185,8 +192,23 @@
     }).then(function () {
       st.busy = false;
       root.classList.remove("review-busy");
+      root.dispatchEvent(new CustomEvent("review:sent", { bubbles: true, detail: { ok: ok } }));
     });
   }
+
+  // transcript.js asks for a cut or a restore of a range of units. The server snaps
+  // the edges to silence. The waveform drag selection stays as it is.
+  document.addEventListener("transcript:edit", function (ev) {
+    var root = ev.target.closest && ev.target.closest(".review");
+    var st = root && panels.get(root);
+    var d = ev.detail;
+    var url = root && (d && d.action === "restore" ? root.dataset.restore : root.dataset.cut);
+    if (!st || !st.edl || !url || !d || !(d.start < d.end)) {
+      if (root) root.dispatchEvent(new CustomEvent("review:sent", { bubbles: true, detail: { ok: false } }));
+      return;
+    }
+    send(root, url, { start: d.start, end: d.end, snap: true }, false);
+  });
 
   function currentSelection(st) {
     var sel = null;
