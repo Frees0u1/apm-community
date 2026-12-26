@@ -328,7 +328,7 @@ func TestPausesJobTimeout(t *testing.T) {
 	}
 	defer ev.Body.Close()
 	events := readEvents(t, ev)
-	if len(events) != 1 || events[0].Name != "error" || !strings.Contains(events[0].Data, "took too long") {
+	if len(events) != 1 || events[0].Name != "error" || !strings.Contains(events[0].Data, "用时过长") {
 		t.Fatalf("events = %+v", events)
 	}
 }
@@ -462,7 +462,7 @@ func TestProjectPageHasFindPauses(t *testing.T) {
 	e := newEnv(t)
 	pid, rid := e.recording(t)
 	page := e.do(httptest.NewRequest("GET", "/projects/"+pid, nil)).Body.String()
-	for _, want := range []string{"Find pauses", "/projects/" + pid + "/recordings/" + rid + "/pauses", "/static/pauses.js"} {
+	for _, want := range []string{"查找停顿","/projects/" + pid + "/recordings/" + rid + "/pauses", "/static/pauses.js"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page misses %q", want)
 		}

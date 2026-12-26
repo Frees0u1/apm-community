@@ -5,85 +5,85 @@
     <audio controls preload="none" src="/projects/{{$.ID}}/recordings/{{.ID}}/master.wav"></audio>
     <div class="pauses" data-start="/projects/{{$.ID}}/recordings/{{.ID}}/pauses" data-events="/projects/{{$.ID}}/recordings/{{.ID}}/pauses/events">
       <div class="row">
-        <button type="button" class="pauses-btn">Find pauses</button>
-        <progress class="pauses-bar" max="1" value="0" hidden aria-label="Pause detection progress"></progress>
+        <button type="button" class="pauses-btn">查找停顿</button>
+        <progress class="pauses-bar" max="1" value="0" hidden aria-label="停顿检测进度"></progress>
         <span class="pauses-status muted" role="status"></span>
       </div>
       <div class="pauses-result" hidden></div>
     </div>
     <div class="review" data-audio="/projects/{{$.ID}}/recordings/{{.ID}}/master.wav" data-edl="/projects/{{$.ID}}/recordings/{{.ID}}/edl.json" data-decision="/projects/{{$.ID}}/recordings/{{.ID}}/edl/decision" data-cut="/projects/{{$.ID}}/recordings/{{.ID}}/edl/cut">
       <div class="row">
-        <button type="button" class="review-open">Review</button>
-        <button type="button" class="review-cut">Cut selection</button>
+        <button type="button" class="review-open">审阅</button>
+        <button type="button" class="review-cut">剪切所选</button>
         <span class="review-status muted" role="status"></span>
       </div>
       <div class="review-body" hidden>
-        <p class="review-hint muted" hidden>No pauses found yet. Select Find pauses first.</p>
-        <ul class="review-legend" aria-label="Segment colors">
-          <li><span class="review-swatch review-kind-cut"></span>Cut</li>
-          <li><span class="review-swatch review-kind-shorten"></span>Shortened pause</li>
-          <li><span class="review-swatch review-kind-suggestion"></span>Suggestion</li>
-          <li><span class="review-swatch review-kind-rejected"></span>Rejected</li>
-          <li><span class="review-swatch review-kind-manual"></span>Manual cut</li>
+        <p class="review-hint muted" hidden>还没有找到停顿。请先选择“查找停顿”。</p>
+        <ul class="review-legend" aria-label="片段颜色">
+          <li><span class="review-swatch review-kind-cut"></span>剪掉</li>
+          <li><span class="review-swatch review-kind-shorten"></span>缩短的停顿</li>
+          <li><span class="review-swatch review-kind-suggestion"></span>建议</li>
+          <li><span class="review-swatch review-kind-rejected"></span>已拒绝</li>
+          <li><span class="review-swatch review-kind-manual"></span>手动剪切</li>
         </ul>
         <div class="review-wave"></div>
-        <div class="preview row" role="group" aria-label="Preview">
-          <button type="button" class="preview-play">Play</button>
-          <button type="button" class="preview-mode" data-mode="source" aria-pressed="false">Source</button>
-          <button type="button" class="preview-mode" data-mode="cleaned" aria-pressed="true">Cleaned</button>
+        <div class="preview row" role="group" aria-label="试听">
+          <button type="button" class="preview-play">播放</button>
+          <button type="button" class="preview-mode" data-mode="source" aria-pressed="false">原声</button>
+          <button type="button" class="preview-mode" data-mode="cleaned" aria-pressed="true">处理后</button>
           <span class="preview-pos muted">0:00.00 / 0:00.00</span>
           <span class="preview-status muted" role="status"></span>
         </div>
-        <p class="review-empty muted" hidden>The EDL has no segments.</p>
+        <p class="review-empty muted" hidden>剪辑清单(EDL)中没有片段。</p>
         <ul class="review-list"></ul>
       </div>
     </div>
     <div class="render">
       <div class="row">
-        <button type="button" class="render-btn" hx-post="/projects/{{$.ID}}/recordings/{{.ID}}/render" hx-target="#render-out-{{.ID}}" hx-swap="innerHTML" hx-disabled-elt="this" hx-indicator="#render-busy-{{.ID}}">Render</button>
-        <span id="render-busy-{{.ID}}" class="render-busy muted" role="status">Rendering</span>
-        <span class="muted">Find pauses first.</span>
+        <button type="button" class="render-btn" hx-post="/projects/{{$.ID}}/recordings/{{.ID}}/render" hx-target="#render-out-{{.ID}}" hx-swap="innerHTML" hx-disabled-elt="this" hx-indicator="#render-busy-{{.ID}}">渲染</button>
+        <span id="render-busy-{{.ID}}" class="render-busy muted" role="status">正在渲染</span>
+        <span class="muted">请先查找停顿。</span>
       </div>
       <div id="render-out-{{.ID}}" class="render-out" aria-live="polite"></div>
     </div>
   </li>
   {{else}}
-  <li class="muted">No recordings yet.</li>
+  <li class="muted">还没有录音。</li>
   {{end}}
 </ul>{{end}}
-{{define "render-result"}}<p>Before {{.Before}} &middot; After {{.After}}</p>
+{{define "render-result"}}<p>处理前 {{.Before}} &middot; 处理后 {{.After}}</p>
 <audio controls preload="none" src="/api/projects/{{.PID}}/renders/{{.ID}}/stream"></audio>
 <p class="row">
-  <a href="/api/projects/{{.PID}}/renders/{{.ID}}/download?format=wav" download>Download WAV</a>
-  <a href="/api/projects/{{.PID}}/renders/{{.ID}}/download?format=mp3" download>Download MP3</a>
+  <a href="/api/projects/{{.PID}}/renders/{{.ID}}/download?format=wav" download>下载 WAV</a>
+  <a href="/api/projects/{{.PID}}/renders/{{.ID}}/download?format=mp3" download>下载 MP3</a>
 </p>{{end}}
 {{define "render-error"}}<p class="error" role="alert">{{.}}</p>{{end}}
-{{define "polish-button"}}<button type="button" id="polish-btn"{{if .Available}} hx-post="/projects/{{.ID}}/polish" hx-target="#polish-panel" hx-swap="innerHTML" hx-disabled-elt="this"{{else}} disabled{{end}}>Polish script</button>
-{{if not .Available}}<span class="muted">The LLM server is not available.</span>{{end}}{{end}}
+{{define "polish-button"}}<button type="button" id="polish-btn"{{if .Available}} hx-post="/projects/{{.ID}}/polish" hx-target="#polish-panel" hx-swap="innerHTML" hx-disabled-elt="this"{{else}} disabled{{end}}>润色脚本</button>
+{{if not .Available}}<span class="muted">LLM 服务不可用。</span>{{end}}{{end}}
 {{define "polish-error"}}<p class="error" role="alert">{{.Message}}</p>{{end}}
 {{define "polish-panel"}}<div class="polish-compare">
   <div>
-    <h3>Original</h3>
+    <h3>原文</h3>
     <pre class="polish-text">{{.Original}}</pre>
   </div>
   <div>
-    <h3>Polished</h3>
+    <h3>润色后</h3>
     <pre class="polish-text">{{.Polished}}</pre>
   </div>
 </div>
 <form class="row" hx-post="/projects/{{.ID}}/polish/accept" hx-target="#polish-panel" hx-swap="innerHTML">
   <textarea name="script" hidden>{{.Polished}}</textarea>
-  <button type="submit">Accept</button>
-  <button type="button" data-polish-reject>Reject</button>
+  <button type="submit">接受</button>
+  <button type="button" data-polish-reject>拒绝</button>
 </form>{{end}}
 {{define "polish-accepted"}}<textarea hidden data-polish-accepted>{{.Polished}}</textarea>
-<p class="muted" role="status">Polished script saved.</p>{{end}}
+<p class="muted" role="status">润色后的脚本已保存。</p>{{end}}
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{.P.Name}} - Voiceover Studio</title>
+  <title>{{.P.Name}} - 配音工作室</title>
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/htmx.min.js" defer></script>
   <script src="/static/polish.js" defer></script>
@@ -98,47 +98,47 @@
 </head>
 <body>
   <main class="wide" data-crossfade-ms="{{.CrossfadeMS}}">
-    <p><a href="/">&larr; Projects</a></p>
+    <p><a href="/">&larr; 项目</a></p>
     <h1>{{.P.Name}}</h1>
 
     <section>
-      <h2>Script</h2>
+      <h2>脚本</h2>
       <form hx-post="/projects/{{.P.ID}}/script" hx-target="#script-status" hx-swap="innerHTML">
-        <textarea id="script" name="script" rows="10" placeholder="Write your script here">{{.P.Script}}</textarea>
+        <textarea id="script" name="script" rows="10" placeholder="在这里写脚本">{{.P.Script}}</textarea>
         <div class="row">
-          <button type="submit">Save script</button>
+          <button type="submit">保存脚本</button>
           <span id="script-status" class="muted" role="status"></span>
         </div>
       </form>
       <div class="row">
-        <span id="polish-status" hx-get="/projects/{{.P.ID}}/polish/status" hx-trigger="load" hx-swap="innerHTML"><button type="button" disabled>Polish script</button></span>
+        <span id="polish-status" hx-get="/projects/{{.P.ID}}/polish/status" hx-trigger="load" hx-swap="innerHTML"><button type="button" disabled>润色脚本</button></span>
       </div>
-      <p class="muted">Polish uses the saved script. Save your edits first.</p>
+      <p class="muted">润色使用已保存的脚本。请先保存你的修改。</p>
       <div id="polish-panel" class="polish-panel" aria-live="polite"></div>
     </section>
 
     <section>
-      <h2>Teleprompter</h2>
+      <h2>提词器</h2>
       <div class="row controls">
-        <button type="button" id="tp-toggle">Start</button>
-        <button type="button" id="tp-reset">Top</button>
-        <label>Speed <input type="range" id="tp-speed" min="10" max="200" value="50"></label>
-        <label>Font size <input type="range" id="tp-size" min="16" max="96" value="36"></label>
+        <button type="button" id="tp-toggle">开始</button>
+        <button type="button" id="tp-reset">回到顶部</button>
+        <label>速度 <input type="range" id="tp-speed" min="10" max="200" value="50"></label>
+        <label>字号 <input type="range" id="tp-size" min="16" max="96" value="36"></label>
       </div>
-      <div id="tp-view" class="teleprompter" tabindex="0" aria-label="Teleprompter"><div id="tp-text"></div></div>
+      <div id="tp-view" class="teleprompter" tabindex="0" aria-label="提词器"><div id="tp-text"></div></div>
     </section>
 
     <section>
-      <h2>Record</h2>
+      <h2>录音</h2>
       {{if .CanRecord}}
       <div class="row">
-        <button type="button" id="rec-toggle" data-url="/projects/{{.P.ID}}/recordings">Record</button>
-        <span id="rec-status" class="muted" role="status">Ready</span>
+        <button type="button" id="rec-toggle" data-url="/projects/{{.P.ID}}/recordings">录音</button>
+        <span id="rec-status" class="muted" role="status">就绪</span>
       </div>
       {{else}}
-      <p class="error">The server cannot find ffmpeg, so recording is off. Install ffmpeg and restart the server.</p>
+      <p class="error">服务器找不到 ffmpeg,所以录音已关闭。请安装 ffmpeg,然后重启服务器。</p>
       {{end}}
-      <h3>Recordings</h3>
+      <h3>录音列表</h3>
       {{template "recordings" .P}}
     </section>
   </main>

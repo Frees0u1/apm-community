@@ -47,14 +47,14 @@ func decodeReview(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := dec.Decode(v); err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
-			http.Error(w, "body too large", http.StatusRequestEntityTooLarge)
+			http.Error(w, "请求体过大", http.StatusRequestEntityTooLarge)
 			return false
 		}
-		http.Error(w, "bad request body", http.StatusBadRequest)
+		http.Error(w, "请求体无效", http.StatusBadRequest)
 		return false
 	}
 	if dec.More() {
-		http.Error(w, "bad request body", http.StatusBadRequest)
+		http.Error(w, "请求体无效", http.StatusBadRequest)
 		return false
 	}
 	return true
@@ -69,7 +69,7 @@ func (s *Server) reviewEDL(w http.ResponseWriter, r *http.Request, pid, rid stri
 
 	if j := s.jobs.get(jobKey(pid, rid)); j != nil {
 		if st, _ := j.snapshot(); st.State == stateRunning {
-			http.Error(w, "a pause detection runs for this recording", http.StatusConflict)
+			http.Error(w, "这段录音正在检测停顿", http.StatusConflict)
 			return
 		}
 	}
@@ -79,12 +79,12 @@ func (s *Server) reviewEDL(w http.ResponseWriter, r *http.Request, pid, rid stri
 		return
 	}
 	if err != nil {
-		http.Error(w, "read failed", http.StatusInternalServerError)
+		http.Error(w, "读取失败", http.StatusInternalServerError)
 		return
 	}
 	var cur edl.EDL
 	if err := json.Unmarshal(b, &cur); err != nil || cur.Validate() != nil {
-		http.Error(w, "the stored EDL is not valid", http.StatusUnprocessableEntity)
+		http.Error(w, "已保存的剪辑清单(EDL)无效", http.StatusUnprocessableEntity)
 		return
 	}
 	next, code, msg := change(cur)
@@ -93,7 +93,7 @@ func (s *Server) reviewEDL(w http.ResponseWriter, r *http.Request, pid, rid stri
 		return
 	}
 	if err := next.Validate(); err != nil {
-		http.Error(w, "the new EDL is not valid", http.StatusUnprocessableEntity)
+		http.Error(w, "新的剪辑清单(EDL)无效", http.StatusUnprocessableEntity)
 		return
 	}
 	out, err := json.MarshalIndent(next, "", "  ")
@@ -101,7 +101,7 @@ func (s *Server) reviewEDL(w http.ResponseWriter, r *http.Request, pid, rid stri
 		err = s.store.SaveEDL(pid, rid, out)
 	}
 	if err != nil {
-		http.Error(w, "save failed", http.StatusInternalServerError)
+		http.Error(w, "保存失败", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -125,11 +125,11 @@ func (s *Server) edlDecision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Index == nil || req.Start == nil || req.End == nil {
-		http.Error(w, "index, start and end are required", http.StatusBadRequest)
+		http.Error(w, "index、start 和 end 是必填项", http.StatusBadRequest)
 		return
 	}
 	if req.Decision != edl.DecisionAccepted && req.Decision != edl.DecisionRejected {
-		http.Error(w, "decision must be accepted or rejected", http.StatusBadRequest)
+		http.Error(w, "decision 必须是 accepted 或 rejected", http.StatusBadRequest)
 		return
 	}
 	i := *req.Index
@@ -137,7 +137,7 @@ func (s *Server) edlDecision(w http.ResponseWriter, r *http.Request) {
 		// start and end together tell the segment from a manual cut or a new
 		// detection result that has the same index or the same start.
 		if i < 0 || i >= len(e.Segments) || e.Segments[i].Start != *req.Start || e.Segments[i].End != *req.End {
-			return e, http.StatusConflict, "the segment changed, reload the EDL"
+			return e, http.StatusConflict, "片段已变化,请重新加载剪辑清单"
 		}
 		segs := append([]edl.Segment(nil), e.Segments...)
 		segs[i].Decision = req.Decision
@@ -160,18 +160,18 @@ func (s *Server) edlCut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Start == nil || req.End == nil {
-		http.Error(w, "start and end are required", http.StatusBadRequest)
+		http.Error(w, "start 和 end 是必填项", http.StatusBadRequest)
 		return
 	}
 	start, end := *req.Start, *req.End
 	if math.IsNaN(start) || math.IsInf(start, 0) || math.IsNaN(end) || math.IsInf(end, 0) || !(start < end) {
-		http.Error(w, "start must be a number below end", http.StatusBadRequest)
+		http.Error(w, "start 必须是小于 end 的数字", http.StatusBadRequest)
 		return
 	}
 	s.reviewEDL(w, r, pid, rid, func(e edl.EDL) (edl.EDL, int, string) {
 		// Merge clips an added segment without an error, so check the range here.
 		if start < 0 || end > e.Source {
-			return e, http.StatusBadRequest, "the range is outside the recording"
+			return e, http.StatusBadRequest, "所选范围超出了录音"
 		}
 		return edl.Merge(e, []edl.Segment{{
 			Start: start, End: end, Action: edl.ActionCut,

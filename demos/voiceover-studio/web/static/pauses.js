@@ -22,20 +22,20 @@
     box.replaceChildren();
     var removed = sum.removed_seconds.toFixed(1);
     box.appendChild(el("p",
-      sum.segments + " segments, " + removed + " s removed. Duration " +
-      fmt(sum.source_seconds) + " before, " + fmt(sum.output_seconds) + " after. " +
-      sum.suggestions + " filler suggestions (not applied)."));
+      "共 " + sum.segments + " 段,删除 " + removed + " 秒。时长:处理前 " +
+      fmt(sum.source_seconds) + ",处理后 " + fmt(sum.output_seconds) + "。" +
+      sum.suggestions + " 条口头禅建议(未应用)。"));
     if (sum.by_reason) {
       var parts = Object.keys(sum.by_reason).sort().map(function (r) {
         return r + ": " + sum.by_reason[r];
       });
-      if (parts.length) box.appendChild(el("p", "By reason: " + parts.join(", ") + "."));
+      if (parts.length) box.appendChild(el("p", "按原因:" + parts.join("、") + "。"));
     }
     if (sum.missing_lines && sum.missing_lines.length) {
-      box.appendChild(el("p", sum.missing_lines.length + " script lines not read:"));
+      box.appendChild(el("p", "有 " + sum.missing_lines.length + " 行脚本没有读到:"));
       var missing = el("ul", undefined, "pauses-list");
       sum.missing_lines.forEach(function (m) {
-        missing.appendChild(el("li", "Line " + (m.index + 1) + ": " + m.text));
+        missing.appendChild(el("li", "第 " + (m.index + 1) + " 行:" + m.text));
       });
       box.appendChild(missing);
     }
@@ -44,9 +44,9 @@
     if (sum.items && sum.items.length) {
       var list = el("ul", undefined, "pauses-list");
       sum.items.forEach(function (s) {
-        var what = s.action === "shorten" ? "shorten to " + s.keep.toFixed(2) + " s" : "cut";
-        var text = fmt(s.start) + " - " + fmt(s.end) + ": " + what + " (" + s.reason + ")";
-        if (s.suggestion) text += ", suggestion";
+        var what = s.action === "shorten" ? "缩短到 " + s.keep.toFixed(2) + " 秒" : "剪掉";
+        var text = fmt(s.start) + " - " + fmt(s.end) + ":" + what + "(" + s.reason + ")";
+        if (s.suggestion) text += ",建议";
         list.appendChild(el("li", text));
       });
       box.appendChild(list);
@@ -75,20 +75,20 @@
       var p = JSON.parse(ev.data).progress;
       bar.hidden = false;
       bar.value = p;
-      status.textContent = "Finding pauses: " + Math.round(p * 100) + "%";
+      status.textContent = "正在查找停顿:" + Math.round(p * 100) + "%";
     });
     es.addEventListener("done", function (ev) {
       showResult(result, JSON.parse(ev.data));
-      end("Done", false);
+      end("完成", false);
       // The review panel of this recording listens for this event and loads the new EDL.
       root.dispatchEvent(new CustomEvent("pauses:done", { bubbles: true }));
     });
     es.addEventListener("error", function (ev) {
       // A named error event carries data. A dropped connection has none.
       if (ev.data) {
-        end(JSON.parse(ev.data).error || "Detection failed", true);
+        end(JSON.parse(ev.data).error || "检测失败", true);
       } else if (!finished) {
-        end("The connection to the server was lost", true);
+        end("与服务器的连接已断开", true);
       }
     });
   }
@@ -102,10 +102,10 @@
     button.disabled = true;
     result.hidden = true;
     status.dataset.state = "idle";
-    status.textContent = "Starting";
+    status.textContent = "正在启动";
     fetch(root.dataset.start, { method: "POST" }).then(function (r) {
       if (!r.ok) {
-        return r.text().then(function (t) { throw new Error(t.trim() || "Request failed"); });
+        return r.text().then(function (t) { throw new Error(t.trim() || "请求失败"); });
       }
       follow(root);
     }).catch(function (err) {

@@ -101,6 +101,21 @@ func (e *env) newProject(t *testing.T, name string) string {
 	return strings.TrimPrefix(loc, "/projects/")
 }
 
+// Every page declares Simplified Chinese.
+func TestPagesDeclareChinese(t *testing.T) {
+	e := newEnv(t)
+	id := e.newProject(t, "Demo")
+	for _, path := range []string{"/", "/settings", "/projects/" + id} {
+		rec := e.get(path)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d", path, rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), `<html lang="zh-CN">`) {
+			t.Errorf("%s lacks <html lang=\"zh-CN\">", path)
+		}
+	}
+}
+
 func uploadReq(path, mimeType string, content []byte) *http.Request {
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
@@ -122,7 +137,7 @@ func TestIndex(t *testing.T) {
 		t.Fatalf("status = %d", rec.Code)
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, "<title>Voiceover Studio</title>") {
+	if !strings.Contains(body, "<title>配音工作室</title>") {
 		t.Errorf("title missing: %s", body)
 	}
 	if !strings.Contains(body, "<code>fake</code>") {
@@ -182,8 +197,8 @@ func TestNoServerStartAndSettings(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("settings status = %d", rec.Code)
 	}
-	if body := rec.Body.String(); !strings.Contains(body, "not available") || strings.Contains(body, ">available<") {
-		t.Errorf("want not available: %s", body)
+	if body := rec.Body.String(); !strings.Contains(body, "不可用") || strings.Contains(body, ">可用<") {
+		t.Errorf("want 不可用: %s", body)
 	}
 	if d := e.srv.probe(httptest.NewRequest("GET", "/settings", nil)); d.LLMAvailable {
 		t.Errorf("LLMAvailable = true, want false")
@@ -197,7 +212,7 @@ func TestSettingsNoneProvider(t *testing.T) {
 	}
 	e := newEnvLLM(t, "none", llm)
 	rec := e.get("/settings")
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "not available") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "不可用") {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
 }
@@ -209,8 +224,8 @@ func TestSettingsListsModels(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(body, "<code>llama3</code>") || !strings.Contains(body, "<code>qwen</code>") {
 		t.Fatalf("status %d: %s", rec.Code, body)
 	}
-	if strings.Contains(body, "not available") {
-		t.Errorf("must not say not available: %s", body)
+	if strings.Contains(body, "不可用") || !strings.Contains(body, ">可用<") {
+		t.Errorf("must say 可用, not 不可用: %s", body)
 	}
 	if d := e.srv.probe(httptest.NewRequest("GET", "/settings", nil)); !d.LLMAvailable || len(d.Models) != 2 {
 		t.Errorf("data = %+v", d)
@@ -219,7 +234,7 @@ func TestSettingsListsModels(t *testing.T) {
 
 func TestSettingsModelsError(t *testing.T) {
 	e := newEnvLLM(t, "fake", &provider.FakeLLM{ModelsErr: errors.New("down")})
-	if rec := e.get("/settings"); !strings.Contains(rec.Body.String(), "not available") {
+	if rec := e.get("/settings"); !strings.Contains(rec.Body.String(), "不可用") {
 		t.Errorf("body: %s", rec.Body.String())
 	}
 }
