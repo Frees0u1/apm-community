@@ -422,6 +422,8 @@
   function replaceMessage(p, msg) {
     p.status.textContent = msg;
     p.status.hidden = !msg;
+    // The message changes the height. A fixed field must keep its bottom edge on the screen.
+    placeReplaces();
   }
 
   function openReplace(root, st) {
@@ -512,7 +514,9 @@
     }).then(function (r) {
       if (r.ok) {
         return r.json().then(function (data) {
-          if (st.rep === rep) render(root, st, data);
+          // The server saved the text. Draw it even when the selection changed meanwhile,
+          // so the panel never shows the old text next to the stored new text.
+          render(root, st, data);
         });
       }
       // The server sends its reason as plain text. A 404 holds JSON with another reason.
