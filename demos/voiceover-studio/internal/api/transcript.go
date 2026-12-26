@@ -96,6 +96,9 @@ func (s *Server) replaceTranscript(w http.ResponseWriter, r *http.Request) {
 		End   *int   `json:"end"`
 		Text  string `json:"text"`
 		All   bool   `json:"all"`
+		// Old is the joined text that the client saw for units[start:end]. When it
+		// is set and the units are no longer the same, the route answers 409.
+		Old *string `json:"old"`
 	}
 	if !decodeReview(w, r, &req) {
 		return
@@ -150,6 +153,10 @@ func (s *Server) replaceTranscript(w http.ResponseWriter, r *http.Request) {
 
 	n := end - start
 	old := align.JoinText(t.Units[start:end])
+	if req.Old != nil && *req.Old != old {
+		http.Error(w, "识别文本已变化,请刷新后再试", http.StatusConflict)
+		return
+	}
 	runs := matchRuns(t.Units, start, n, old, req.All)
 	next := make([]provider.Word, 0, len(t.Units))
 	pos := 0

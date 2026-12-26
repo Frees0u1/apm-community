@@ -333,3 +333,78 @@ func TestReplaceTranscriptKeepsEDLAndMaster(t *testing.T) {
 		t.Error("master.wav changed")
 	}
 }
+
+// Reviewer finding 1: a request with the "old" text answers 409 when the units
+// at start:end are no longer the ones that the client saw, and it changes
+// nothing, also with all set. A matching "old" text works.
+func TestReplaceTranscriptStaleRequest(t *testing.T) {
+	e := newEnv(t)
+	pid, rid := e.recording(t)
+	seedTranscript(t, e, pid, rid, unitsOf("a", "b", "c", "d"))
+	var calls int
+	e.srv.glossary = func(_, _, _ string) { calls++ }
+
+	// Tab A replaced "b" with three units, so "d" moved from index 3 to 5. Tab B
+	// still asks for index 3, and the unit there is now "c" (the second of the three).
+	if rec := e.replacePost(pid, rid, `{"start":1,"end":2,"text":"x y z"}`); rec.Code != http.StatusOK {
+		t.Fatalf("tab A status = %d", rec.Code)
+	}
+	before, _ := e.st.LoadTranscript(pid, rid)
+	for _, all := range []string{"false", "true"} {
+		rec := e.replacePost(pid, rid, `{"start":3,"end":4,"text":"q","all":`+all+`,"old":"d"}`)
+		if rec.Code != http.StatusConflict {
+			t.Errorf("all=%s: stale status = %d, want 409", all, rec.Code)
+		}
+	}
+	if after, _ := e.st.LoadTranscript(pid, rid); !bytes.Equal(before, after) {
+		t.Error("a stale request changed the transcript")
+	}
+	if calls != 0 {
+		t.Errorf("the glossary hook ran %d times for a stale request", calls)
+	}
+	// The same index with the text that the client now sees works.
+	if rec := e.replacePost(pid, rid, `{"start":3,"end":4,"text":"q","old":"z"}`); rec.Code != http.StatusOK {
+		t.Errorf("fresh status = %d, want 200", rec.Code)
+	}
+	if got := texts(readTranscript(t, e, pid, rid).Units); !reflect.DeepEqual(got, []string{"a", "x", "y", "q", "c", "d"}) {
+		t.Errorf("units = %q", got)
+	}
+}
+
+// Reviewer finding 2: when the write fails, the route answers 500 and the stored
+// transcript stays byte-identical. The replacement makes the file larger than the
+// store limit (16 MiB), so SaveTranscript refuses it. A route that removed the
+// file after a failed write, as saveTranscript does, fails this test.
+func TestReplaceTranscriptFailedWriteKeepsFile(t *testing.T) {
+	const limit = 16 << 20
+	e := newEnv(t)
+	pid, rid := e.recording(t)
+	size := func(pad int) int {
+		b, err := json.Marshal(transcriptFile{Units: unitsOf("a", strings.Repeat("p", pad)), Text: "x", ASRSkipped: "kept"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(b)
+	}
+	// Pad the second unit so the file is 100 bytes under the limit.
+	pad := limit - 100 - size(0)
+	if got := size(pad); got != limit-100 {
+		t.Fatalf("size = %d, want %d", got, limit-100)
+	}
+	seedTranscript(t, e, pid, rid, unitsOf("a", strings.Repeat("p", pad)))
+	before, err := e.st.LoadTranscript(pid, rid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := e.replacePost(pid, rid, `{"start":0,"end":1,"text":"`+strings.Repeat("b", 200)+`"}`)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	after, err := e.st.LoadTranscript(pid, rid)
+	if err != nil {
+		t.Fatalf("the transcript is gone: %v", err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Error("a failed write changed the transcript")
+	}
+}
