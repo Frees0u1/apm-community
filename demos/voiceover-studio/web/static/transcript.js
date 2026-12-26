@@ -214,10 +214,11 @@
     bar.hidden = !r;
     if (r) bar.querySelector(".transcript-range").textContent = r.start.toFixed(2) + " - " + r.end.toFixed(2) + " 秒";
     // On a phone the bar is fixed at the bottom. The page keeps room for it while it shows.
-    var open = !!document.querySelector(".transcript-actions:not([hidden])");
+    // The height comes from the bar that shows, which may be the bar of another panel.
+    var open = document.querySelector(".transcript-actions:not([hidden])");
     var html = document.documentElement;
-    html.classList.toggle("transcript-bar-open", open);
-    if (open) html.style.setProperty("--transcript-bar-h", bar.offsetHeight + "px");
+    html.classList.toggle("transcript-bar-open", !!open);
+    if (open) html.style.setProperty("--transcript-bar-h", open.offsetHeight + "px");
   }
 
   // reveal scrolls one unit into view. scroll-padding-bottom keeps it above the fixed bar.
@@ -226,7 +227,17 @@
     if (u && u.node.scrollIntoView) u.node.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
+  // clearOthers drops the selection of every other panel. The page has one panel for
+  // each recording, and the fixed bars of two panels would sit on top of each other.
+  function clearOthers(root) {
+    document.querySelectorAll(".review").forEach(function (other) {
+      var ost = panels.get(other);
+      if (other !== root && ost && ost.sel) clear(other, ost);
+    });
+  }
+
   function select(root, st, a, b) {
+    clearOthers(root);
     st.anchor = a;
     st.sel = { lo: Math.min(a, b), hi: Math.max(a, b) };
     paint(root, st);
@@ -278,6 +289,7 @@
   var MOVE_PX = 10;
   var lastTouch = false;
   var hold = null;
+  var tap = null; // a touch press that has not moved more than MOVE_PX yet
 
   function isTouch(ev) {
     return ev.pointerType === "touch" || ev.pointerType === "pen";
@@ -306,7 +318,9 @@
     reveal(st, idx);
   }
 
-  // A tap outside the transcript clears the selection of every panel.
+  // A tap outside the transcript clears the selection of every panel. pointerup finds
+  // the tap, not click: iOS Safari sends no click for a tap on an element that is not
+  // clickable, such as plain text or the page background.
   function clearOutside(target) {
     document.querySelectorAll(".review").forEach(function (root) {
       var st = panels.get(root);
@@ -328,6 +342,7 @@
     press = null;
     cancelHold();
     lastTouch = isTouch(ev);
+    tap = lastTouch ? { x: ev.clientX, y: ev.clientY } : null;
     if (ev.button !== 0 || !ev.target.closest) return;
     var root = ev.target.closest(".review");
     if (!root) return;
@@ -352,6 +367,7 @@
 
   document.addEventListener("pointermove", function (ev) {
     if (hold && Math.hypot(ev.clientX - hold.x, ev.clientY - hold.y) > MOVE_PX) cancelHold();
+    if (tap && Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) > MOVE_PX) tap = null;
     if (!press) return;
     var over = document.elementFromPoint(ev.clientX, ev.clientY);
     var i = indexOf(press.st, over);
@@ -359,10 +375,16 @@
     if (press.dragged && i >= 0) select(press.root, press.st, press.from, i);
   }, true);
 
-  document.addEventListener("pointercancel", cancelHold, true);
+  document.addEventListener("pointercancel", function () {
+    cancelHold();
+    tap = null;
+  }, true);
 
   document.addEventListener("pointerup", function (ev) {
     cancelHold();
+    var tapped = tap && isTouch(ev);
+    tap = null;
+    if (tapped && ev.target.closest) clearOutside(ev.target);
     var box = isTouch(ev) && ev.target.closest ? ev.target.closest(".review") : null;
     var held = box && panels.get(box);
     // The click comes right after the pointer goes up. Keep the flag for a short time.
@@ -392,7 +414,6 @@
   document.addEventListener("click", function (ev) {
     var t = ev.target;
     if (!t.closest) return;
-    if (lastTouch) clearOutside(t);
     var root = t.closest(".review");
     if (!root) return;
     var st = state(root);

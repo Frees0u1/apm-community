@@ -706,6 +706,23 @@ class Check:
         p.touchscreen.tap(4, 4)
         states(False, False)
 
+        # iOS Safari sends no click for a tap on plain text or background. Chromium
+        # does, so the step blocks every click that is not on a button for this tap.
+        # The selection must clear from the pointer events alone.
+        long_press(1)
+        states(False, True)
+        p.evaluate(
+            """() => {
+                window.__blockClick = (e) => {
+                    if (!e.target.closest("button")) e.stopImmediatePropagation();
+                };
+                window.addEventListener("click", window.__blockClick, true);
+            }"""
+        )
+        p.touchscreen.tap(4, 4)
+        states(False, False)
+        p.evaluate("window.removeEventListener('click', window.__blockClick, true)")
+
         # 删除所选 cuts both units.
         select_both()
         bar.get_by_role("button", name="删除所选").tap()
