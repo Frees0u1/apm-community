@@ -12,17 +12,19 @@
     <h1>配音工作室</h1>
     <p class="muted">语音识别(ASR)提供方:<code>{{.ASR}}</code>。LLM 提供方:<code>{{.LLM}}</code>。<a href="/settings">设置</a></p>
 
-    <h2>新建项目</h2>
-    <form method="post" action="/projects" class="row">
-      <input type="text" name="name" placeholder="项目名称" maxlength="200" required>
-      <button type="submit">创建</button>
-    </form>
+    <section class="step">
+      <h2 class="step-heading">新建项目</h2>
+      <form method="post" action="/projects" class="row">
+        <input type="text" name="name" placeholder="项目名称" maxlength="200" required>
+        <button type="submit" class="btn-primary">创建</button>
+      </form>
+    </section>
 
     <h2>项目</h2>
     {{if .Projects}}
     <ul class="projects">
       {{range .Projects}}
-      <li><a href="/projects/{{.ID}}">{{.Name}}</a> <span class="muted">{{len .Recordings}} 条录音</span></li>
+      <li class="project-item"><a class="project-link" href="/projects/{{.ID}}">{{.Name}}</a> <span class="muted">{{len .Recordings}} 条录音</span></li>
       {{end}}
     </ul>
     {{else}}

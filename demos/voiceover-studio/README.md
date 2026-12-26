@@ -77,6 +77,18 @@ All pages, page messages and server messages are in Simplified Chinese. This doc
 | **渲染** | Render |
 | **下载 WAV** / **下载 MP3** | Download WAV / Download MP3 |
 
+## Steps on the project page
+
+The project page shows five steps in this order. Each step has one primary button. The primary button is the filled blue button. Other buttons have an outline.
+
+| Step | Name | Primary button | Where |
+|---|---|---|---|
+| 1 | 脚本 | **保存脚本** | Once for the project |
+| 2 | 录音 | **录音** | Once for the project. The teleprompter is in this step, above the record button and the list of recordings. |
+| 3 | 检测 | **查找停顿** | In each recording |
+| 4 | 审阅 | **审阅** | In each recording |
+| 5 | 导出 | **渲染** | In each recording |
+
 ## Record
 
 1. Make a project on the start page. Open the project.
@@ -148,7 +160,7 @@ The server changes `edl.json` under one lock for each recording. The detection j
 Each recording on the project page has a review panel. To use it:
 
 1. Select **查找停顿** and wait for the result. The panel opens when the detection ends.
-2. To open the panel later, select **审阅**. The page loads the waveform only then, so a page with many recordings stays fast. If the recording has no `edl.json`, the panel shows a hint and no regions.
+2. To open the panel later, select **审阅**. The page loads the waveform only then, so a page with many recordings stays fast. If the recording has no `edl.json`, the panel shows a hint and no regions. The step 5 hint (see "Render and download") shows the same state.
 3. Read the colors. Each segment is a region on the waveform and a row in the list below it:
 
 | Color | Meaning |
@@ -223,7 +235,7 @@ The test is skipped when `VOICEOVER_STUDIO_ASR_MODEL` or `VOICEOVER_STUDIO_ASR_S
 
 ## Render and download
 
-8. Select **查找停顿** first. The render needs the `edl.json` file. Without it, the page shows a message that asks you to find pauses first.
+8. Select **查找停顿** first. The render needs the `edl.json` file. While a recording has no `edl.json`, the step 5 area shows the hint "请先查找停顿。" next to **渲染**. The page asks the server for `edl.json` when it loads, so the hint is correct before you open the review panel. The hint disappears when a detection ends or when the page loads an EDL. If the request fails, the hint stays visible.
 9. Select **渲染** below the recording. The button is disabled and a busy text shows while the server works.
 10. When the render ends, the page shows an audio player, the duration before and after the cuts, and the links **下载 WAV** and **下载 MP3**.
 

@@ -1,20 +1,24 @@
 {{define "recordings"}}<ul id="recordings" class="recordings">
   {{range .Recordings}}
-  <li>
-    <span class="muted">{{.Created.Format "2006-01-02 15:04:05"}} UTC</span>
-    <audio controls preload="none" src="/projects/{{$.ID}}/recordings/{{.ID}}/master.wav"></audio>
-    <div class="pauses" data-start="/projects/{{$.ID}}/recordings/{{.ID}}/pauses" data-events="/projects/{{$.ID}}/recordings/{{.ID}}/pauses/events">
+  <li class="rec-item">
+    <div class="rec-head">
+      <span class="muted">{{.Created.Format "2006-01-02 15:04:05"}} UTC</span>
+      <audio controls preload="none" src="/projects/{{$.ID}}/recordings/{{.ID}}/master.wav"></audio>
+    </div>
+    <div class="pauses"data-start="/projects/{{$.ID}}/recordings/{{.ID}}/pauses" data-events="/projects/{{$.ID}}/recordings/{{.ID}}/pauses/events">
+      <h4 class="step-title"><span class="step-num">3</span>检测</h4>
       <div class="row">
-        <button type="button" class="pauses-btn">查找停顿</button>
+        <button type="button" class="pauses-btn btn-primary">查找停顿</button>
         <progress class="pauses-bar" max="1" value="0" hidden aria-label="停顿检测进度"></progress>
         <span class="pauses-status muted" role="status"></span>
       </div>
       <div class="pauses-result" hidden></div>
     </div>
-    <div class="review" data-audio="/projects/{{$.ID}}/recordings/{{.ID}}/master.wav" data-edl="/projects/{{$.ID}}/recordings/{{.ID}}/edl.json" data-decision="/projects/{{$.ID}}/recordings/{{.ID}}/edl/decision" data-cut="/projects/{{$.ID}}/recordings/{{.ID}}/edl/cut">
+    <div class="review"data-audio="/projects/{{$.ID}}/recordings/{{.ID}}/master.wav" data-edl="/projects/{{$.ID}}/recordings/{{.ID}}/edl.json" data-decision="/projects/{{$.ID}}/recordings/{{.ID}}/edl/decision" data-cut="/projects/{{$.ID}}/recordings/{{.ID}}/edl/cut">
+      <h4 class="step-title"><span class="step-num">4</span>审阅</h4>
       <div class="row">
-        <button type="button" class="review-open">审阅</button>
-        <button type="button" class="review-cut">剪切所选</button>
+        <button type="button" class="review-open btn-primary">审阅</button>
+        <button type="button" class="review-cut btn-secondary">剪切所选</button>
         <span class="review-status muted" role="status"></span>
       </div>
       <div class="review-body" hidden>
@@ -28,9 +32,9 @@
         </ul>
         <div class="review-wave"></div>
         <div class="preview row" role="group" aria-label="试听">
-          <button type="button" class="preview-play">播放</button>
-          <button type="button" class="preview-mode" data-mode="source" aria-pressed="false">原声</button>
-          <button type="button" class="preview-mode" data-mode="cleaned" aria-pressed="true">处理后</button>
+          <button type="button" class="preview-play btn-secondary">播放</button>
+          <button type="button" class="preview-mode btn-secondary" data-mode="source" aria-pressed="false">原声</button>
+          <button type="button" class="preview-mode btn-secondary" data-mode="cleaned" aria-pressed="true">处理后</button>
           <span class="preview-pos muted">0:00.00 / 0:00.00</span>
           <span class="preview-status muted" role="status"></span>
         </div>
@@ -39,10 +43,11 @@
       </div>
     </div>
     <div class="render">
+      <h4 class="step-title"><span class="step-num">5</span>导出</h4>
       <div class="row">
         <button type="button" class="render-btn" hx-post="/projects/{{$.ID}}/recordings/{{.ID}}/render" hx-target="#render-out-{{.ID}}" hx-swap="innerHTML" hx-disabled-elt="this" hx-indicator="#render-busy-{{.ID}}">渲染</button>
         <span id="render-busy-{{.ID}}" class="render-busy muted" role="status">正在渲染</span>
-        <span class="muted">请先查找停顿。</span>
+        <span class="render-hint muted" role="status" hidden>请先查找停顿。</span>
       </div>
       <div id="render-out-{{.ID}}" class="render-out" aria-live="polite"></div>
     </div>
@@ -58,7 +63,7 @@
   <a href="/api/projects/{{.PID}}/renders/{{.ID}}/download?format=mp3" download>下载 MP3</a>
 </p>{{end}}
 {{define "render-error"}}<p class="error" role="alert">{{.}}</p>{{end}}
-{{define "polish-button"}}<button type="button" id="polish-btn"{{if .Available}} hx-post="/projects/{{.ID}}/polish" hx-target="#polish-panel" hx-swap="innerHTML" hx-disabled-elt="this"{{else}} disabled{{end}}>润色脚本</button>
+{{define "polish-button"}}<button type="button" id="polish-btn" class="btn-secondary"{{if .Available}} hx-post="/projects/{{.ID}}/polish" hx-target="#polish-panel" hx-swap="innerHTML" hx-disabled-elt="this"{{else}} disabled{{end}}>润色脚本</button>
 {{if not .Available}}<span class="muted">LLM 服务不可用。</span>{{end}}{{end}}
 {{define "polish-error"}}<p class="error" role="alert">{{.Message}}</p>{{end}}
 {{define "polish-panel"}}<div class="polish-compare">
@@ -101,38 +106,35 @@
     <p><a href="/">&larr; 项目</a></p>
     <h1>{{.P.Name}}</h1>
 
-    <section>
-      <h2>脚本</h2>
+    <section class="step">
+      <h2 class="step-heading"><span class="step-num">1</span>脚本</h2>
       <form hx-post="/projects/{{.P.ID}}/script" hx-target="#script-status" hx-swap="innerHTML">
         <textarea id="script" name="script" rows="10" placeholder="在这里写脚本">{{.P.Script}}</textarea>
         <div class="row">
-          <button type="submit">保存脚本</button>
+          <button type="submit" class="btn-primary">保存脚本</button>
           <span id="script-status" class="muted" role="status"></span>
         </div>
       </form>
       <div class="row">
-        <span id="polish-status" hx-get="/projects/{{.P.ID}}/polish/status" hx-trigger="load" hx-swap="innerHTML"><button type="button" disabled>润色脚本</button></span>
+        <span id="polish-status" hx-get="/projects/{{.P.ID}}/polish/status" hx-trigger="load" hx-swap="innerHTML"><button type="button" class="btn-secondary" disabled>润色脚本</button></span>
       </div>
       <p class="muted">润色使用已保存的脚本。请先保存你的修改。</p>
       <div id="polish-panel" class="polish-panel" aria-live="polite"></div>
     </section>
 
-    <section>
-      <h2>提词器</h2>
+    <section class="step">
+      <h2 class="step-heading"><span class="step-num">2</span>录音</h2>
+      <h3>提词器</h3>
       <div class="row controls">
-        <button type="button" id="tp-toggle">开始</button>
-        <button type="button" id="tp-reset">回到顶部</button>
+        <button type="button" id="tp-toggle" class="btn-secondary">开始</button>
+        <button type="button" id="tp-reset" class="btn-secondary">回到顶部</button>
         <label>速度 <input type="range" id="tp-speed" min="10" max="200" value="50"></label>
         <label>字号 <input type="range" id="tp-size" min="16" max="96" value="36"></label>
       </div>
       <div id="tp-view" class="teleprompter" tabindex="0" aria-label="提词器"><div id="tp-text"></div></div>
-    </section>
-
-    <section>
-      <h2>录音</h2>
       {{if .CanRecord}}
       <div class="row">
-        <button type="button" id="rec-toggle" data-url="/projects/{{.P.ID}}/recordings">录音</button>
+        <button type="button" id="rec-toggle" class="btn-primary" data-url="/projects/{{.P.ID}}/recordings">录音</button>
         <span id="rec-status" class="muted" role="status">就绪</span>
       </div>
       {{else}}
