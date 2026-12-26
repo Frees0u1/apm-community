@@ -88,6 +88,14 @@ func (e *env) postForm(path string, v url.Values) *httptest.ResponseRecorder {
 	return e.do(req)
 }
 
+// postHTMX posts a form as htmx does, with the HX-Request header.
+func (e *env) postHTMX(path string, v url.Values) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", path, strings.NewReader(v.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	return e.do(req)
+}
+
 func (e *env) newProject(t *testing.T, name string) string {
 	t.Helper()
 	rec := e.postForm("/projects", url.Values{"name": {name}})
@@ -297,7 +305,7 @@ func TestCreateProjectServerError(t *testing.T) {
 func TestSaveScriptAndPage(t *testing.T) {
 	e := newEnv(t)
 	id := e.newProject(t, "A")
-	rec := e.postForm("/projects/"+id+"/script", url.Values{"script": {"Hello <script>x</script> world"}})
+	rec := e.postHTMX("/projects/"+id+"/script", url.Values{"script": {"Hello <script>x</script> world"}})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}

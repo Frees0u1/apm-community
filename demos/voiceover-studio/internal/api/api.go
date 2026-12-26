@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -251,8 +252,22 @@ func (s *Server) saveScript(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "保存失败", http.StatusInternalServerError)
 		return
 	}
+	if redirectUnlessHTMX(w, r) {
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprint(w, "已保存")
+}
+
+// redirectUnlessHTMX answers a plain form post (no HX-Request header) with a
+// 303 to the project page, so the forms also work without JavaScript. It
+// reports whether it wrote the reply.
+func redirectUnlessHTMX(w http.ResponseWriter, r *http.Request) bool {
+	if r.Header.Get("HX-Request") != "" {
+		return false
+	}
+	http.Redirect(w, r, "/projects/"+url.PathEscape(r.PathValue("id")), http.StatusSeeOther)
+	return true
 }
 
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
@@ -298,7 +313,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "存储失败", http.StatusInternalServerError)
 		return
 	}
-	fail :=func(code int, msg string) {
+	fail := func(code int, msg string) {
 		os.RemoveAll(dir)
 		http.Error(w, msg, code)
 	}

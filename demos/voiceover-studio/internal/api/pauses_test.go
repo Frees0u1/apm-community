@@ -462,7 +462,7 @@ func TestProjectPageHasFindPauses(t *testing.T) {
 	e := newEnv(t)
 	pid, rid := e.recording(t)
 	page := e.do(httptest.NewRequest("GET", "/projects/"+pid, nil)).Body.String()
-	for _, want := range []string{"查找停顿","/projects/" + pid + "/recordings/" + rid + "/pauses", "/static/pauses.js"} {
+	for _, want := range []string{"查找停顿", "/projects/" + pid + "/recordings/" + rid + "/pauses", "/static/pauses.js"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page misses %q", want)
 		}

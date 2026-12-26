@@ -52,6 +52,7 @@
       })
       .then(function (html) {
         document.getElementById("recordings").outerHTML = html;
+        if (window.htmx) { window.htmx.process(document.getElementById("recordings")); }
         setStatus("已保存", "idle");
       })
       .catch(function (err) { setStatus("上传失败:" + err.message, "error"); })

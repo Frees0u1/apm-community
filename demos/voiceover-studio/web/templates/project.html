@@ -76,7 +76,7 @@
     <pre class="polish-text">{{.Polished}}</pre>
   </div>
 </div>
-<form class="row" hx-post="/projects/{{.ID}}/polish/accept" hx-target="#polish-panel" hx-swap="innerHTML">
+<form class="row" method="post" action="/projects/{{.ID}}/polish/accept" hx-post="/projects/{{.ID}}/polish/accept" hx-target="#polish-panel" hx-swap="innerHTML">
   <textarea name="script" hidden>{{.Polished}}</textarea>
   <button type="submit">接受</button>
   <button type="button" data-polish-reject>拒绝</button>
@@ -90,7 +90,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.P.Name}} - 配音工作室</title>
   <link rel="stylesheet" href="/static/style.css">
-  <script src="/static/htmx.min.js" defer></script>
+  <script src="/static/vendor/htmx/htmx.min.js" defer></script>
   <script src="/static/polish.js" defer></script>
   <script src="/static/teleprompter.js" defer></script>
   <script src="/static/recorder.js" defer></script>
@@ -108,7 +108,7 @@
 
     <section class="step">
       <h2 class="step-heading"><span class="step-num">1</span>脚本</h2>
-      <form hx-post="/projects/{{.P.ID}}/script" hx-target="#script-status" hx-swap="innerHTML">
+      <form method="post" action="/projects/{{.P.ID}}/script" hx-post="/projects/{{.P.ID}}/script" hx-target="#script-status" hx-swap="innerHTML">
         <textarea id="script" name="script" rows="10" placeholder="在这里写脚本">{{.P.Script}}</textarea>
         <div class="row">
           <button type="submit" class="btn-primary">保存脚本</button>
