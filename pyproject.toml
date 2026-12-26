@@ -1,7 +1,7 @@
 # Workspace root. Each Python demo is one workspace member with its own pyproject.toml.
-# A demo of another stack stays out of this list.
+# A demo of another stack stays out of this list. Only its Python check tool is a member.
 [tool.uv.workspace]
-members = ["demos/apm-homepage"]
+members = ["demos/apm-homepage", "demos/voiceover-studio/e2e"]
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]
