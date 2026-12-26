@@ -213,6 +213,73 @@ class Check:
         if int(m.group(1)) < 1:
             raise StepError("the summary shows 0 segments; the test audio has two silences")
 
+    def transcript(self) -> None:
+        """The panel shows the fake ASR text. A unit click moves the preview. 用作脚本 works."""
+        p = self.page
+        root = p.locator(".review").first
+        units = root.locator(".transcript-unit")
+        expect(units).to_have_count(2)
+        text = (root.locator(".transcript-text").text_content() or "").strip()
+        if text != "hello world":
+            raise StepError(f"the transcript shows {text!r}, not 'hello world'")
+        expect(root.locator(".transcript-use")).to_be_enabled()
+        # A click on a unit moves the preview to its start, in source mode.
+        root.locator('.preview-mode[data-mode="source"]').click()
+        for index, want in ((0, 0.0), (1, 0.6)):
+            units.nth(index).click()
+            try:
+                p.wait_for_function(f"w => Math.abs(({POS_JS})() - w) < 0.05", arg=want)
+            except PlaywrightTimeoutError as e:
+                raise StepError(
+                    f"the click on unit {index} did not move the preview to {want} s "
+                    f"(at {p.evaluate(POS_JS)} s)"
+                ) from e
+        # A cut over the first word strikes it through, and the second word stays.
+        resp = self.context.request.post(
+            self.base + root.get_attribute("data-cut"), data={"start": 0.0, "end": 0.5}
+        )
+        if resp.status != 200:
+            raise StepError(f"the cut over the first word answered {resp.status}")
+        root.locator(".review-open").click()
+        # Expected marks come from the stored EDL with the rule of edl.Removed: a unit
+        # is cut when its midpoint is inside an applied cut. The fake ASR gives
+        # hello 0.0-0.5 and world 0.6-1.0.
+        edl = self.context.request.get(self.base + root.get_attribute("data-edl")).json()
+        applied = [
+            s
+            for s in edl["segments"]
+            if s.get("decision") != "rejected" and (s.get("decision") or not s.get("suggestion"))
+        ]
+        cuts = [
+            (s["start"], s["end"])
+            if s["action"] == "cut"
+            else (s["start"] + s["keep"] / 2, s["end"] - s["keep"] / 2)
+            for s in applied
+        ]
+        for index, mid in ((0, 0.25), (1, 0.8)):
+            want = any(a <= mid < b for a, b in cuts)
+            cls = units.nth(index).get_attribute("class") or ""
+            if ("transcript-cut" in cls) != want:
+                raise StepError(f"unit {index}: cut mark is {'transcript-cut' in cls}, want {want}")
+        expect(units.first).to_have_class(re.compile(r"transcript-cut"))
+        self.shot("transcript", ".transcript")
+        # 用作脚本 asks first, because the script is not empty.
+        messages: list[str] = []
+
+        def answer(dialog) -> None:
+            messages.append(dialog.message)
+            dialog.accept()
+
+        p.once("dialog", answer)
+        root.locator(".transcript-use").click()
+        expect(p.locator("#script-status")).not_to_be_empty()
+        if messages != ["用识别文本替换当前脚本?"]:
+            raise StepError(f"the replace question was {messages!r}")
+        p.reload()
+        got = p.locator("#script").input_value()
+        if got != "hello world":
+            raise StepError(f"the script did not become the transcript after the reload: {got!r}")
+
     def review(self) -> None:
         p = self.page
         root = p.locator(".review").first
@@ -332,6 +399,7 @@ class Check:
             ("find pauses", self.find_pauses),
             ("review: accept, reject, manual cut", self.review),
             ("play source and cleaned", self.play),
+            ("transcript: show, seek, use as script", self.transcript),
             ("render", self.render),
         ):
             self.step(name, fn)
@@ -365,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
     # An old screenshot must never sit next to the summary of a new run.
     # Delete only the names that this tool writes: --out can hold other files.
     old_files = [out / "summary.md"]
-    for name in ("project", "review", "render"):
+    for name in ("project", "review", "transcript", "render"):
         old_files += [out / f"{name}-{width}.png" for width in (WIDE, NARROW)]
     for old in old_files:
         old.unlink(missing_ok=True)

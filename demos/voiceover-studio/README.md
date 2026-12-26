@@ -130,6 +130,7 @@ The server has these routes for pauses:
 | `POST /projects/{id}/recordings/{rid}/pauses` | Start the job, or get the job that runs. |
 | `GET /projects/{id}/recordings/{rid}/pauses/events` | Server-sent events: `progress`, then `done` or `error`. A late client gets the current state first. |
 | `GET /projects/{id}/recordings/{rid}/edl.json` | The stored EDL. |
+| `GET /projects/{id}/recordings/{rid}/transcript.json` | The stored transcript: `{"units": [{"text", "start", "end"}], "text": "..."}`. The times are seconds in the source. The route answers 404 when the file is missing, when the ID is malformed, or when the file holds no units. The 404 body is `{"error", "reason"}`. `reason` is the fixed `asr_skipped` or `asr_error` text of the last detection, or an empty string. |
 | `POST /projects/{id}/recordings/{rid}/edl/decision` | Store the review decision of one segment. The JSON body is `{"index", "start", "end", "decision"}`. All four fields are required. `decision` is `accepted` or `rejected`. `start` and `end` must equal the `start` and `end` of the segment at `index`. |
 | `POST /projects/{id}/recordings/{rid}/edl/cut` | Add a manual cut. The JSON body is `{"start", "end"}`. Both fields are required. The numbers are seconds in the source, with `0 <= start < end <= source_duration`. |
 
@@ -175,6 +176,14 @@ An accepted segment has the color of its action.
 
 4. Select **接受** or **拒绝** in a row. The page sends the `index`, `start`, `end` and `decision` of the segment, as it read them from the last EDL reply.
 5. To cut a range, drag on the waveform. Then select **剪切所选**. The page sends the `start` and `end` of the range as a manual cut. A new drag replaces the old selection. You cannot drag or resize an existing region.
+
+The panel has a section **识别文本** (the transcript) under the preview controls:
+
+- The section shows the text that the speech stage recognized. Each unit is a button. A unit that is inside an applied cut has a strike-through. A unit counts as cut when its midpoint is inside an interval that the EDL removes. This is the rule of `Removed` in the `edl` package. A rejected segment, and a suggestion with no decision, are not applied. The marks change after each decision and each manual cut.
+- A click on a unit moves the preview to the start of that unit. This works in 原声 and in 处理后.
+- The button **用作脚本** stores the transcript text as the script. It reads the script box on the page, so it also sees edits that are not saved. When the script box is empty, the button saves the transcript at once. When the box is not empty, the button asks first: "用识别文本替换当前脚本?". The button is disabled while no transcript exists.
+- When the speech stage did not run, the section shows the same fixed reason as the detection summary. The reason stays after a page reload.
+- The page asks for `transcript.json` only after a detection ends, or when the panel loads an EDL for the first time. A page with no detection makes no request for a transcript. A recording that was detected before this feature has no transcript until the next detection.
 
 After each reply, the panel redraws from the EDL in the reply. When you open the panel after a page reload, it shows the saved decisions and manual cuts.
 
@@ -239,6 +248,8 @@ Then select **查找停顿**. The job runs in two stages. The first half of the 
 
 The temporary files are in a temporary folder. The server removes the folder when the stage ends. Both programs run without a shell and without stdin.
 
+Each detection also writes `transcript.json` next to `edl.json`, under the same lock. After a successful speech stage, the file holds the recognized units and the joined text. The `JoinText` function of the `align` package joins two units with no space when they meet at Chinese, Japanese or Korean text. It joins other units with one space. After a skipped or failed speech stage, the file holds no units and the same fixed reason text as the summary. A new detection always replaces the file, so an old transcript never stays next to a new EDL. If the job cannot write the file, it logs the error and removes the old file. The job result stays `done`.
+
 The job does not run the speech stage when `asr.provider` is `none` or when no provider is configured. The job also skips it when it cannot read the project. In each case the summary has an `asr_skipped` text that gives the reason, and the page shows it. If the speech stage fails, the job keeps the pause result and the summary has an `asr_error` text. The details go to the server log only.
 
 The summary also gives `by_reason` (the number of segments for each reason) and `missing_lines`. The page shows both, and `asr_skipped` and `asr_error`.
@@ -291,6 +302,7 @@ The server keeps all data as files in the data directory (`data_dir`, default `d
 <data_dir>/projects/<id>/recordings/<rid>/original.webm (or .mp4, .ogg)
 <data_dir>/projects/<id>/recordings/<rid>/master.wav
 <data_dir>/projects/<id>/recordings/<rid>/edl.json (after pause detection)
+<data_dir>/projects/<id>/recordings/<rid>/transcript.json (after pause detection)
 <data_dir>/projects/<id>/renders/<render_id>/render.json (after a render)
 <data_dir>/projects/<id>/renders/<render_id>/audio.wav
 <data_dir>/projects/<id>/renders/<render_id>/audio.mp3
@@ -300,6 +312,7 @@ The server keeps all data as files in the data directory (`data_dir`, default `d
 - `original.*` is the upload without changes.
 - `master.wav` is the converted file: 48 kHz, mono, 16-bit PCM.
 - `edl.json` is the edit decision list. It holds the source duration, the detection settings and the segments. All times are seconds in the source. The optional list `missing_lines` holds the script lines that the speaker did not read. Each entry has the line `index` (from 0) and the `text`. Each segment can have a `decision` (see "Review the EDL"). A new detection replaces the file.
+- `transcript.json` holds the recognized units (`text`, `start`, `end`, in seconds in the source) and the joined `text`. After a detection without recognized text, it holds `units: []` and one of `asr_skipped` or `asr_error`. A new detection replaces the file.
 - `render.json` holds the render settings, the source and output durations, the creation time and the recording that made the render first.
 - `audio.wav` and `audio.mp3` are the rendered files. The server writes a render into a temporary folder and renames the folder when it is complete, so a half-written render is never visible.
 - Each `<id>`, `<rid>` and `<render_id>` is 16 lowercase hexadecimal characters. The server refuses other values.
@@ -338,7 +351,7 @@ What the command does:
 
 1. It builds `./cmd/server` into a temporary folder.
 2. It starts the server on a free loopback port. The temporary folder is the working directory, so `config.local.toml` is not read. The data folder is temporary. The ASR and LLM providers are `fake`. No Ollama and no whisper.cpp model are needed.
-3. It runs these steps and prints `ok <step>` for each one: make a project, save the script and reload, record, find pauses (查找停顿), review (审阅) with one accept, one reject and one manual cut, play (播放) in 原声 and 处理后, and render (渲染) with a check of the WAV and MP3 links.
+3. It runs these steps and prints `ok <step>` for each one: make a project, save the script and reload, record, find pauses (查找停顿), review (审阅) with one accept, one reject and one manual cut, play (播放) in 原声 and 处理后, transcript (识别文本: the fake ASR text, a unit click, the cut marks and 用作脚本 with the replace question accepted), and render (渲染) with a check of the WAV and MP3 links.
 4. It stops the server and deletes the temporary folders. This also happens after a failure and after Ctrl-C.
 
 The command stops at the first broken step. It prints `FAIL <step>: <reason>` and exits with code 1. These events fail a step:
@@ -347,7 +360,7 @@ The command stops at the first broken step. It prints `FAIL <step>: <reason>` an
 - a failed request, or an answer with status 400 or higher, for a request that the page makes,
 - a step that does not reach its expected state in its time limit.
 
-One answer is allowed: `edl.json` answers 404 before the first pause detection. The review panel uses this answer as "no pauses found yet".
+One answer is allowed: `edl.json` answers 404 before the first pause detection. The review panel uses this answer as "no pauses found yet". The transcript panel asks for `transcript.json` only after an EDL exists, so the flow makes no request that answers 404 for the transcript, and the check allows none.
 
 Test audio: the command makes a 7 s WAV file with ffmpeg at run time. It holds a 440 Hz tone that is on for 1.5 s and off for 1.5 s, so it has two silences longer than `min_pause_ms`. It holds no voice. No audio file is in git. This is the filter:
 
@@ -357,7 +370,7 @@ ffmpeg -f lavfi -i "sine=frequency=440:duration=7,volume='lt(mod(t,3),1.5)':eval
 
 Recording: Chromium records this file with its fake microphone. If the fake microphone gives no recording, the command sends the same audio (as WebM) to `POST /projects/{id}/recordings`. It prints a `note:` line that says which path it used.
 
-Output: the folder `e2e-out/` in this folder (git ignores it) holds `summary.md` and the screenshots `project-*.png`, `review-*.png` and `render-*.png`, each at 1280 px and at 390 px width. The command prints each path.
+Output: the folder `e2e-out/` in this folder (git ignores it) holds `summary.md` and the screenshots `project-*.png`, `review-*.png`, `transcript-*.png` and `render-*.png`, each at 1280 px and at 390 px width. The command prints each path.
 
 ## Configuration
 
