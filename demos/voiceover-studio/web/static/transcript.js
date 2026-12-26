@@ -98,7 +98,11 @@
 
   function load(root) {
     var st = state(root);
-    if (st.loading) return;
+    if (st.loading) {
+      // A newer detection ended while a request runs. Ask again when it returns.
+      st.again = true;
+      return;
+    }
     st.loading = true;
     st.stale = false;
     fetch(root.dataset.transcript, { headers: { Accept: "application/json" } }).then(function (r) {
@@ -117,6 +121,10 @@
       showNote(root, st, err.message);
     }).then(function () {
       st.loading = false;
+      if (st.again) {
+        st.again = false;
+        load(root);
+      }
     });
   }
 
