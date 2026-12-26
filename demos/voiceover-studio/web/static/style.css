@@ -161,6 +161,10 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .review { flex-basis: 100%; }
 .review-body { margin-top: 0.5rem; }
 .review-wave { min-height: 96px; border: 1px solid #ccc; border-radius: 6px; background: #fafafa; }
+.review-wave-wrap { position: relative; }
+.review-playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; background: #2563eb; pointer-events: none; }
+.review-playhead[hidden] { display: none; }
+.preview-seek { flex: 1 1 10rem; min-width: 8rem; }
 .review-hint { margin: 0.4rem 0; }
 .review-status[data-state="error"] { color: #b00020; }
 .review-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; list-style: none; margin: 0.5rem 0; padding: 0; font-size: 0.85rem; }

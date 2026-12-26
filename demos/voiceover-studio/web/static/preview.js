@@ -1,6 +1,8 @@
 // Preview: plays the recording as the EDL would cut it, with no render and no
-// request for each change. The page decodes master.wav one time for each panel,
-// when the user first starts the preview. After that, playback reads only memory.
+// request for each change. The page reads the preview route one time for each panel,
+// when review.js opens the panel (event "review:open"). It shows the progress, then
+// decodes the audio, then sends "preview:decoded" with the samples for the waveform.
+// After that, playback and seeking read only memory.
 //
 // The EDL comes from the "review:edl" event that review.js sends on the panel root.
 // This file never reads an EDL from the server.
@@ -19,6 +21,7 @@
 
   var DEFAULT_CROSSFADE_MS = 20;
   var AROUND_SECONDS = 2;
+  var PEAK_BUCKETS = 8000; // points for each channel of the waveform
 
   var panels = new WeakMap();
   var ctx = null; // one AudioContext for the page. A click handler creates it.
@@ -107,12 +110,36 @@
     return out + gone;
   }
 
-  // loadSource is the only network read of this file. It gets master.wav once.
-  function loadSource(url) {
+  // loadSource is the only network read of this file. It gets the preview route
+  // once, reads the body in chunks, and reports each step through the callbacks.
+  function loadSource(url, onBytes, onDecode) {
     return fetch(url).then(function (r) {
       if (!r.ok) throw new Error("无法加载音频");
-      return r.arrayBuffer();
+      var total = Number(r.headers.get("Content-Length")) || 0;
+      if (!r.body || !r.body.getReader) return r.arrayBuffer();
+      var reader = r.body.getReader();
+      var chunks = [];
+      var got = 0;
+      function pump() {
+        return reader.read().then(function (x) {
+          if (x.done) return null;
+          chunks.push(x.value);
+          got += x.value.length;
+          onBytes(got, total);
+          return pump();
+        });
+      }
+      return pump().then(function () {
+        var all = new Uint8Array(got);
+        var at = 0;
+        chunks.forEach(function (c) {
+          all.set(c, at);
+          at += c.length;
+        });
+        return all.buffer;
+      });
     }).then(function (data) {
+      onDecode();
       return ctx.decodeAudioData(data);
     });
   }
@@ -122,7 +149,7 @@
     if (!st) {
       st = {
         root: root, buffer: null, loading: null, map: null, edl: null,
-        mode: "cleaned", playing: false, auditioning: false,
+        mode: "cleaned", playing: false, auditioning: false, scrub: null,
         pos: 0, from: 0, end: 0, t0: 0, nodes: [], raf: 0
       };
       panels.set(root, st);
@@ -135,6 +162,12 @@
     if (!s) return;
     s.textContent = msg;
     s.dataset.state = isError ? "error" : "idle";
+    var retry = st.root.querySelector(".preview-retry");
+    if (retry) retry.hidden = !isError || !st.retryable;
+  }
+
+  function megabytes(n) {
+    return (n / 1048576).toFixed(1) + " MB";
   }
 
   function duration(st) {
@@ -147,9 +180,32 @@
     return Math.min(st.end, st.from + (ctx.currentTime - st.t0));
   }
 
+  // The source time of a position in the current mode. The playhead needs it.
+  function sourceAt(st, pos) {
+    if (!st.map) return 0;
+    return st.mode === "source" ? pos : toSource(st.map, pos);
+  }
+
   function draw(st) {
+    var pos = st.scrub !== null ? st.scrub : position(st);
+    var total = duration(st);
     var out = st.root.querySelector(".preview-pos");
-    if (out) out.textContent = fmt(position(st)) + " / " + fmt(duration(st));
+    if (out) out.textContent = fmt(pos) + " / " + fmt(total);
+    var bar = st.root.querySelector(".preview-seek");
+    if (bar) {
+      bar.disabled = !st.map;
+      bar.max = String(total);
+      // While the user drags the bar, the bar is the source of the value.
+      if (st.scrub === null) bar.value = String(pos);
+      bar.setAttribute("aria-valuetext", fmt(pos) + " / " + fmt(total));
+    }
+    var head = st.root.querySelector(".review-playhead");
+    if (head) {
+      head.hidden = !st.map || !(st.map.source > 0);
+      if (!head.hidden) {
+        head.style.left = (100 * Math.min(1, Math.max(0, sourceAt(st, pos) / st.map.source))) + "%";
+      }
+    }
     var play = st.root.querySelector(".preview-play");
     if (play) play.textContent = st.playing ? "停止" : "播放";
     st.root.querySelectorAll(".preview-mode").forEach(function (b) {
@@ -250,27 +306,75 @@
     tick(st);
   }
 
+  // reducePeaks makes the samples for the waveform: the largest sample of each bucket,
+  // for each channel, clamped to -1..1. It is a copy. Wavesurfer scales the peaks it
+  // gets when one is above 1, and it must never do that to the samples that play.
+  function reducePeaks(buf) {
+    var out = [];
+    for (var c = 0; c < buf.numberOfChannels; c++) {
+      var data = buf.getChannelData(c);
+      var n = Math.min(PEAK_BUCKETS, data.length);
+      var peaks = new Float32Array(n);
+      var size = data.length / n;
+      for (var i = 0; i < n; i++) {
+        var end = Math.min(data.length, Math.ceil((i + 1) * size));
+        var best = 0;
+        for (var j = Math.floor(i * size); j < end; j++) {
+          if (Math.abs(data[j]) > Math.abs(best)) best = data[j];
+        }
+        peaks[i] = Math.max(-1, Math.min(1, best));
+      }
+      out.push(peaks);
+    }
+    return out;
+  }
+
+  function ensureContext() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    return ctx;
+  }
+
+  // load starts the one read of the audio for a panel. It does nothing when a load
+  // runs or has finished, so a second click on 审阅 makes no second request. After
+  // an error, st.loading is null, and the 重试 button calls load again.
+  function load(st) {
+    if (st.loading) return st.loading;
+    ensureContext();
+    st.retryable = false;
+    status(st, "正在加载音频", false);
+    st.loading = loadSource(st.root.dataset.preview, function (got, total) {
+      status(st, total > 0
+        ? "正在加载音频 " + Math.min(100, Math.floor(100 * got / total)) + "%"
+        : "正在加载音频 " + megabytes(got), false);
+    }, function () {
+      status(st, "正在解码", false);
+    }).then(function (buf) {
+      st.buffer = buf;
+      status(st, "", false);
+      var peaks = reducePeaks(buf);
+      st.root.dispatchEvent(new CustomEvent("preview:decoded", {
+        bubbles: true, detail: { peaks: peaks, duration: buf.duration }
+      }));
+    }, function (err) {
+      st.loading = null;
+      st.retryable = true;
+      status(st, (err && err.message === "无法加载音频") ? err.message : "无法加载或解码音频", true);
+      throw err;
+    });
+    // The caller of load shows nothing more. The status line has the message.
+    st.loading.catch(function () {});
+    return st.loading;
+  }
+
   // ready makes sure the context runs and the buffer is decoded. A click handler
   // calls it, so the browser allows the audio.
   function ready(st) {
-    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-    var resumed = ctx.resume();
+    var resumed = ensureContext().resume();
     if (!st.map) {
       status(st, "还没有找到停顿。请先选择“查找停顿”。", true);
       return Promise.reject(new Error("no edl"));
     }
-    if (!st.loading) {
-      status(st, "正在加载音频", false);
-      st.loading = loadSource(st.root.dataset.audio).then(function (buf) {
-        st.buffer = buf;
-        status(st, "", false);
-      }, function (err) {
-        st.loading = null;
-        status(st, err.message, true);
-        throw err;
-      });
-    }
-    return Promise.all([resumed, st.loading]);
+    return Promise.all([resumed, load(st)]);
   }
 
   function play(root, from, to, audition) {
@@ -296,6 +400,7 @@
   // setMode keeps the play position. It maps the position, and the end of a window.
   function setMode(st, mode) {
     if (mode === st.mode) return;
+    st.scrub = null; // a scrub value is in the time of the old mode
     var pos = position(st);
     var end = st.end;
     var was = st.playing;
@@ -372,25 +477,79 @@
     if (root && root.classList && root.classList.contains("review")) onEDL(root, ev.detail);
   });
 
-  // seek moves the position to a source time. A playing preview starts again there.
-  function seek(root, src) {
-    var st = state(root);
-    if (!st.map) return;
-    var pos = st.mode === "source" ? src : toOutput(st.map, src);
+  // moveTo sets the position, in the time of the current mode. A playing preview
+  // starts again there and plays to the end.
+  function moveTo(st, pos) {
     pos = Math.min(Math.max(0, pos), duration(st));
     var was = st.playing;
     st.pos = pos;
     if (was) {
       st.playing = false;
+      st.auditioning = false;
       start(st, pos, duration(st));
     }
     draw(st);
   }
 
+  // seek moves the position to a source time.
+  function seek(root, src) {
+    var st = state(root);
+    if (!st.map) return;
+    moveTo(st, st.mode === "source" ? src : toOutput(st.map, src));
+  }
+
   // transcript.js sends this event when the user clicks a unit of the transcript.
-  document.addEventListener("transcript:seek", function (ev) {
+  // review.js sends review:seek when the user clicks the waveform.
+  function onSeekEvent(ev) {
     var root = ev.target.closest && ev.target.closest(".review");
     if (root && ev.detail && typeof ev.detail.time === "number") seek(root, ev.detail.time);
+  }
+  document.addEventListener("transcript:seek", onSeekEvent);
+  document.addEventListener("review:seek", onSeekEvent);
+
+  // The seek bar: "input" shows the value while the user drags it or presses a key.
+  // "change" moves the position, so a drag does not restart the audio at each step.
+  var scrubbing = null; // the panel whose seek bar the user holds now
+  document.addEventListener("input", function (ev) {
+    var bar = ev.target.closest && ev.target.closest(".preview-seek");
+    var root = bar && bar.closest(".review");
+    if (!root) return;
+    var st = state(root);
+    st.scrub = Number(bar.value);
+    scrubbing = st;
+    draw(st);
+  });
+  document.addEventListener("change", function (ev) {
+    var bar = ev.target.closest && ev.target.closest(".preview-seek");
+    var root = bar && bar.closest(".review");
+    if (!root) return;
+    var st = state(root);
+    st.scrub = null;
+    scrubbing = null;
+    moveTo(st, Number(bar.value));
+  });
+  // A browser sends no "change" when the user drags the bar and lets go at the value
+  // where it started. Without a reset, the display would stay on the scrub value. When
+  // the pointer ends, or the bar loses focus, a scrub that is still open is dropped.
+  // The reset waits one task, so a "change" for the same release runs first.
+  function endScrub() {
+    var st = scrubbing;
+    if (!st) return;
+    setTimeout(function () {
+      if (scrubbing !== st) return;
+      scrubbing = null;
+      st.scrub = null;
+      draw(st);
+    }, 0);
+  }
+  document.addEventListener("pointerup", endScrub, true);
+  document.addEventListener("pointercancel", endScrub, true);
+  document.addEventListener("focusout", endScrub, true);
+
+  // review.js asks for the load when it opens a panel.
+  document.addEventListener("review:open", function (ev) {
+    var root = ev.target;
+    if (root && root.classList && root.classList.contains("review")) load(state(root));
   });
 
   document.addEventListener("click", function (ev) {
@@ -404,6 +563,8 @@
       else play(root, null, null, false);
     } else if (t.closest(".preview-mode")) {
       setMode(st, t.closest(".preview-mode").dataset.mode);
+    } else if (t.closest(".preview-retry")) {
+      load(st);
     } else if (t.closest(".review-around")) {
       var row = t.closest(".review-list li");
       if (row) around(root, Number(row.dataset.index));

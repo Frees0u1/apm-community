@@ -116,9 +116,9 @@
   function show(root, st, edl) {
     st.edl = edl;
     root.querySelector(".review-hint").hidden = true;
-    // Before the audio is decoded the duration is 0, and a region would clamp to 0-0.
-    // The ready handler draws the regions then.
-    if (st.ws.getDuration() > 0) drawRegions(root, st);
+    // Before the audio is decoded there is no waveform, and a region would clamp to
+    // 0-0. The ready handler of the waveform draws the regions then.
+    if (st.ws && st.ws.getDuration() > 0) drawRegions(root, st);
     drawList(root, st);
     // preview.js listens. It replaces its cuts from this EDL at once.
     root.dispatchEvent(new CustomEvent("review:edl", { bubbles: true, detail: edl }));
@@ -202,20 +202,35 @@
     var body = root.querySelector(".review-body");
     body.hidden = false;
     var regions = WaveSurfer.Regions.create();
-    var st = { regions: regions, edl: null, busy: false, drawing: false };
+    var st = { regions: regions, ws: null, edl: null, busy: false, drawing: false };
     panels.set(root, st);
+    // preview.js reads the audio one time and decodes it. The waveform gets the
+    // samples of that buffer, so wavesurfer makes no request of its own.
+    root.addEventListener("preview:decoded", function (ev) {
+      drawWave(root, st, ev.detail);
+    });
+    // The event starts the load in preview.js. The listener above is ready first.
+    root.dispatchEvent(new CustomEvent("review:open", { bubbles: true }));
+    return loadEDL(root);
+  }
+
+  // drawWave makes the waveform from decoded samples. It has no url, so the media
+  // element of wavesurfer has no source and sends no request.
+  function drawWave(root, st, decoded) {
+    if (st.ws) return; // one decode for each panel, so one waveform
     var ws = WaveSurfer.create({
       container: root.querySelector(".review-wave"),
-      url: root.dataset.audio,
+      peaks: decoded.peaks,
+      duration: decoded.duration,
       height: 96,
       waveColor: "#7a869a",
       progressColor: "#7a869a",
       cursorWidth: 0,
       interact: false,
-      plugins: [regions]
+      plugins: [st.regions]
     });
     st.ws = ws;
-    // Regions need the duration of the audio, so draw them when the audio is ready.
+    // Regions need the duration of the audio, so draw them when the waveform is ready.
     ws.on("ready", function () {
       if (st.edl) drawRegions(root, st);
     });
@@ -223,15 +238,49 @@
       setStatus(root, "无法加载波形:" + (err && err.message ? err.message : "出错"), true);
     });
     // A drag on the waveform makes one selection. A new drag replaces the old one.
-    regions.enableDragSelection({ color: "rgba(37, 99, 235, 0.25)" });
-    regions.on("region-created", function (region) {
+    st.regions.enableDragSelection({ color: "rgba(37, 99, 235, 0.25)" }, DRAG_PX);
+    st.regions.on("region-created", function (region) {
       if (st.drawing || region.id.indexOf(SEG_PREFIX) === 0) return;
-      regions.getRegions().forEach(function (r) {
+      // A new selection means a drag, whatever the pointer did after it.
+      if (press) press.dragged = true;
+      st.regions.getRegions().forEach(function (r) {
         if (r !== region && r.id.indexOf(SEG_PREFIX) !== 0) r.remove();
       });
     });
-    return loadEDL(root);
   }
+
+  // A press that never moves more than DRAG_PX is a click: it seeks. Any move beyond
+  // DRAG_PX is a drag, even when the pointer comes back: the regions plugin makes the
+  // selection, and no seek happens. The test is the one of the plugin: it starts a
+  // drag at the first move with |dx| > DRAG_PX or |dy| > DRAG_PX from the press.
+  var DRAG_PX = 3;
+  var press = null;
+
+  document.addEventListener("pointerdown", function (ev) {
+    var wave = ev.target.closest && ev.target.closest(".review-wave");
+    press = wave ? { wave: wave, x: ev.clientX, y: ev.clientY, dragged: false } : null;
+  }, true);
+
+  document.addEventListener("pointermove", function (ev) {
+    if (press && (Math.abs(ev.clientX - press.x) > DRAG_PX || Math.abs(ev.clientY - press.y) > DRAG_PX)) {
+      press.dragged = true;
+    }
+  }, true);
+
+  document.addEventListener("pointerup", function (ev) {
+    var p = press;
+    press = null;
+    if (!p || ev.button !== 0 || p.dragged) return;
+    var root = p.wave.closest(".review");
+    var st = root && panels.get(root);
+    if (!st || !st.edl) return;
+    var box = p.wave.getBoundingClientRect();
+    if (!(box.width > 0)) return;
+    var rel = Math.min(1, Math.max(0, (ev.clientX - box.left) / box.width));
+    root.dispatchEvent(new CustomEvent("review:seek", {
+      bubbles: true, detail: { time: rel * st.edl.source_duration }
+    }));
+  }, true);
 
   document.addEventListener("click", function (ev) {
     var t = ev.target;

@@ -597,7 +597,7 @@ func TestRenderHintHiddenByDefault(t *testing.T) {
 	rec := e.do(uploadReq("/projects/"+pid+"/recordings", "audio/webm", []byte("data")))
 	body := rec.Body.String()
 	// Attributes keep a space between them, so the markup stays valid HTML.
-	for _, want := range []string{`class="pauses" data-start=`, `class="review" data-audio=`} {
+	for _, want := range []string{`class="pauses" data-start=`, `class="review" data-preview=`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("fragment misses %q", want)
 		}
