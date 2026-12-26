@@ -2,8 +2,10 @@ package api
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -57,8 +59,14 @@ func TestReplaceAllStoresGlossaryPair(t *testing.T) {
 // A store error stays in the log: recordGlossary neither panics nor returns it.
 func TestRecordGlossaryErrorIsLogged(t *testing.T) {
 	e := newEnv(t)
+	var buf strings.Builder
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	// A project that does not exist makes AddGlossary fail.
 	e.srv.recordGlossary("0000000000000000", "a", "b")
+	if !strings.Contains(buf.String(), "add glossary") {
+		t.Errorf("the error was not logged: %q", buf.String())
+	}
 }
 
 // AC-3: the applyGlossary helper works in list order and never changes its input.
