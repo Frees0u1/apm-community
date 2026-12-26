@@ -76,7 +76,7 @@ func run() error {
 	}, pipeline.RenderSettings{
 		CrossfadeMS: cfg.Render.CrossfadeMS,
 		TargetLUFS:  cfg.Render.TargetLUFS,
-	})
+	}, cfg.Review.SnapWindowMS)
 	if err != nil {
 		return err
 	}

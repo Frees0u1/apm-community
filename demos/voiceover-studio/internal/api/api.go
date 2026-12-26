@@ -67,6 +67,7 @@ type Server struct {
 
 	renderer       Renderer // nil when ffmpeg is missing
 	renderSettings pipeline.RenderSettings
+	snapWindowMS   int // search window of snapped edges in ms; 0 turns snapping off
 	renders        renderGroup
 	renderSlot     chan struct{}
 	renderTimeout  time.Duration
@@ -79,13 +80,13 @@ type Server struct {
 // The render needs ffmpegPath only.
 // With asrName other than "none", the detection job also transcribes the master
 // file with asr, so it finds fillers, false starts and retakes (level 1).
-func New(web fs.FS, asrName string, asr provider.ASR, llmName string, llm provider.LLM, st *store.Store, ffmpegPath, ffprobePath string, pauses edl.Settings, render pipeline.RenderSettings) (*Server, error) {
+func New(web fs.FS, asrName string, asr provider.ASR, llmName string, llm provider.LLM, st *store.Store, ffmpegPath, ffprobePath string, pauses edl.Settings, render pipeline.RenderSettings, snapWindowMS int) (*Server, error) {
 	t, err := template.ParseFS(web, "templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
 	}
 	s := &Server{tmpl: t, web: web, asr: asrName, asrP: asr, llm: llmName, llmP: llm, store: st, maxUpload: maxUpload, jobs: newRegistry(maxJobs), jobTimeout: defaultJobTimeout,
-		renderSettings: render, renderSlot: make(chan struct{}, maxRenders), renderTimeout: defaultRenderTimeout}
+		renderSettings: render, snapWindowMS: snapWindowMS, renderSlot: make(chan struct{}, maxRenders), renderTimeout: defaultRenderTimeout}
 	if ffmpegPath != "" {
 		s.convert = func(ctx context.Context, src, dst string) error {
 			return pipeline.ToMaster(ctx, ffmpegPath, src, dst)
@@ -130,6 +131,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /projects/{id}/recordings/{rid}/transcript.json", s.transcriptJSON)
 	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/edl/decision", s.edlDecision)
 	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/edl/cut", s.edlCut)
+	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/edl/restore", s.edlRestore)
 	mux.HandleFunc("POST /projects/{id}/recordings/{rid}/render", s.renderRecording)
 	mux.HandleFunc("GET /api/projects/{id}/renders/{render_id}/download", s.downloadRender)
 	mux.HandleFunc("GET /api/projects/{id}/renders/{render_id}/stream", s.streamRender)

@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"math"
 	"net/http"
 	"sync"
@@ -146,36 +147,68 @@ func (s *Server) edlDecision(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// edlCut stores a manual cut.
-func (s *Server) edlCut(w http.ResponseWriter, r *http.Request) {
-	pid, rid, _, ok := s.recordingMaster(w, r)
-	if !ok {
-		return
-	}
+// rangeRequest reads and checks the body {start, end, snap?} of edl/cut and
+// edl/restore. It writes the error reply itself.
+func rangeRequest(w http.ResponseWriter, r *http.Request) (start, end float64, snap, ok bool) {
 	var req struct {
 		Start *float64 `json:"start"`
 		End   *float64 `json:"end"`
+		Snap  bool     `json:"snap"`
 	}
 	if !decodeReview(w, r, &req) {
-		return
+		return 0, 0, false, false
 	}
 	if req.Start == nil || req.End == nil {
 		http.Error(w, "start 和 end 是必填项", http.StatusBadRequest)
-		return
+		return 0, 0, false, false
 	}
-	start, end := *req.Start, *req.End
+	start, end = *req.Start, *req.End
 	if math.IsNaN(start) || math.IsInf(start, 0) || math.IsNaN(end) || math.IsInf(end, 0) || !(start < end) {
 		http.Error(w, "start 必须是小于 end 的数字", http.StatusBadRequest)
+		return 0, 0, false, false
+	}
+	return start, end, req.Snap, true
+}
+
+// editRange runs a range edit of the EDL. It checks the range against the
+// source, snaps the edges when the request asked for it, and then calls apply.
+func (s *Server) editRange(w http.ResponseWriter, r *http.Request, apply func(e edl.EDL, start, end float64) edl.EDL) {
+	pid, rid, master, ok := s.recordingMaster(w, r)
+	if !ok {
+		return
+	}
+	start, end, snap, ok := rangeRequest(w, r)
+	if !ok {
 		return
 	}
 	s.reviewEDL(w, r, pid, rid, func(e edl.EDL) (edl.EDL, int, string) {
-		// Merge clips an added segment without an error, so check the range here.
+		// Merge and Restore do not report a range outside the source, so check it here.
 		if start < 0 || end > e.Source {
 			return e, http.StatusBadRequest, "所选范围超出了录音"
 		}
+		from, to := start, end
+		if snap {
+			var err error
+			if from, to, err = s.snapRange(pid, rid, master, start, end, e.Source); err != nil {
+				log.Printf("snap %s/%s: %v", pid, rid, err)
+				return e, http.StatusInternalServerError, "无法读取录音来对齐边界"
+			}
+		}
+		return apply(e, from, to), 0, ""
+	})
+}
+
+// edlCut stores a manual cut.
+func (s *Server) edlCut(w http.ResponseWriter, r *http.Request) {
+	s.editRange(w, r, func(e edl.EDL, start, end float64) edl.EDL {
 		return edl.Merge(e, []edl.Segment{{
 			Start: start, End: end, Action: edl.ActionCut,
 			Reason: edl.ReasonManual, Confidence: 1,
-		}}), 0, ""
+		}})
 	})
+}
+
+// edlRestore puts the audio in a range back.
+func (s *Server) edlRestore(w http.ResponseWriter, r *http.Request) {
+	s.editRange(w, r, edl.Restore)
 }
