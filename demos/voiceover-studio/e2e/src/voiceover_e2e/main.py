@@ -162,6 +162,12 @@ class Check:
         # Chromium logs a failed load as a console error. The expected 404 below is one.
         if "404" in msg.text and EDL_URL.search(msg.location.get("url", "")):
             return
+        if (
+            self.expect_conflict
+            and "409" in msg.text
+            and msg.location.get("url", "").endswith("/transcript/replace")
+        ):
+            return
         # The retry step blocks the preview route on purpose.
         if self.tolerate_preview_failure and PREVIEW_URL.search(msg.location.get("url", "")):
             return
@@ -175,8 +181,13 @@ class Check:
             return
         self.issues.append(f"request failed: {req.url} ({reason})")
 
+    # A step sets this while it sends a replace request for a stale panel on purpose.
+    expect_conflict = False
+
     def _response(self, resp) -> None:
         if resp.status == 404 and EDL_URL.search(resp.url):
+            return
+        if self.expect_conflict and resp.status == 409 and resp.url.endswith("/transcript/replace"):
             return
         if resp.status >= 400 and not resp.url.endswith("/favicon.ico"):
             self.issues.append(f"request answered {resp.status}: {resp.url}")
@@ -530,6 +541,163 @@ class Check:
         check_cut(True, "the Delete key twice with a click on 接受")
         restore_all("恢复所选 after the double Delete key")
 
+    def transcript_replace(self) -> None:
+        """At 1280 px the user selects a unit and corrects its text with 改字."""
+        p = self.page
+        p.set_viewport_size({"width": WIDE, "height": 900})
+        root = p.locator(".review").first
+        units = root.locator(".transcript-unit")
+        bar = root.locator(".transcript-actions")
+
+        def open_field() -> None:
+            if bar.is_visible():
+                root.locator(".transcript-cancel").click()
+                expect(bar).to_be_hidden()
+            units.nth(0).click()
+            units.nth(0).click(modifiers=["Shift"])
+            expect(bar).to_be_visible()
+            root.locator(".transcript-replace-selected").click()
+
+        def shot() -> None:
+            # The field is in the page flow at this width, so the box of .transcript holds it.
+            p.wait_for_timeout(300)  # the field fades in
+            path = self.out / f"transcript-replace-{WIDE}.png"
+            root.locator(".transcript").screenshot(path=path)
+            self.shots.append(path)
+            print(f"screenshot {path}", flush=True)
+
+        self._replace_flow(p, self.context, root, open_field, shot, tap=False)
+
+    def _replace_flow(self, p: Page, ctx, root, open_field, shot, tap: bool, phone=None) -> None:
+        """Replace hello with hi through the field, check the panel, the file and the script.
+
+        The step checks 取消, then a stale panel (the server text changes under an open
+        field, so 保存 gets 409 and the field stays open), then a real replacement. At the
+        end it puts hello back with the all-places option, so that the later steps see the
+        text that the fake ASR gave. open_field opens the field for unit 0 and may be called
+        again. shot saves the screenshot with the field open. phone, when set, checks the
+        field again after the input has the focus.
+        """
+        field = root.locator(".transcript-replace")
+        box = field.locator(".transcript-replace-input")
+        status = field.locator(".transcript-replace-status")
+        units = root.locator(".transcript-unit")
+        text = root.locator(".transcript-text")
+        cut = re.compile(r"transcript-cut")
+
+        def press(locator) -> None:
+            locator.tap() if tap else locator.click()
+
+        def stored() -> str:
+            return ctx.request.get(self.base + root.get_attribute("data-transcript")).json()["text"]
+
+        def server_replace(word: str) -> None:
+            r = ctx.request.post(
+                self.base + root.get_attribute("data-replace"),
+                data={"start": 0, "end": 1, "text": word},
+            )
+            if not r.ok:
+                raise StepError(f"the direct replace of the first unit answered {r.status}")
+
+        def save() -> dict:
+            with p.expect_request(lambda r: r.url.endswith("/transcript/replace")) as info:
+                press(field.locator(".transcript-replace-save"))
+            return info.value.post_data_json
+
+        def use_script(want: str) -> None:
+            p.once("dialog", lambda d: d.accept())
+            press(root.locator(".transcript-use"))
+            expect(p.locator("#script-status")).not_to_be_empty()
+            p.reload()
+            got = p.locator("#script").input_value()
+            if got != want:
+                raise StepError(f"the script after 用作脚本 and a reload is {got!r}, want {want!r}")
+            press(root.locator(".review-open"))
+            expect(units).to_have_count(2)
+
+        if stored() != "hello world":
+            raise StepError(f"the transcript starts as {stored()!r}, not 'hello world'")
+        # On a desktop, the unit after the replaced one has a cut mark, and the mark must stay.
+        if not tap:
+            units.nth(1).click()
+            units.nth(1).click(modifiers=["Shift"])
+            root.locator(".transcript-cut-selected").click()
+            expect(units.nth(1)).to_have_class(cut)
+
+        # The field opens with the selected text and has the focus.
+        open_field()
+        expect(field).to_be_visible()
+        expect(box).to_have_value("hello")
+        expect(box).to_be_focused()
+        expect(field.locator(".transcript-replace-all")).not_to_be_checked()
+        if phone:
+            phone(field)
+
+        # 取消 closes the field and changes nothing.
+        box.fill("zzz")
+        press(field.locator(".transcript-replace-cancel"))
+        expect(field).to_be_hidden()
+        if stored() != "hello world":
+            raise StepError("取消 changed the stored transcript")
+
+        # A stale panel: the text changes on the server while the field is open.
+        open_field()
+        expect(box).to_have_value("hello")
+        server_replace("yo")
+        box.fill("hi")
+        self.expect_conflict = True
+        try:
+            with p.expect_response(lambda r: r.url.endswith("/transcript/replace")) as info:
+                press(field.locator(".transcript-replace-save"))
+            expect(status).to_be_visible()
+        finally:
+            self.expect_conflict = False
+        if info.value.status != 409:
+            raise StepError(f"保存 on a stale panel got {info.value.status}, want 409")
+        expect(status).to_be_visible()
+        expect(status).not_to_be_empty()
+        expect(field).to_be_visible()
+        expect(box).to_have_value("hi")
+        if stored() != "yo world":
+            raise StepError(f"the stale 保存 changed the transcript to {stored()!r}")
+        press(field.locator(".transcript-replace-cancel"))
+        expect(field).to_be_hidden()
+        server_replace("hello")
+
+        # A real replacement. The request holds server indices, and end is exclusive.
+        open_field()
+        box.fill("hi")
+        shot()
+        body = save()
+        want = {"start": 0, "end": 1, "text": "hi", "all": False, "old": "hello"}
+        if body != want:
+            raise StepError(f"保存 sent {body!r}, want {want!r}")
+        expect(text).to_have_text("hi world")
+        expect(field).to_be_hidden()
+        expect(units.nth(0)).not_to_have_class(re.compile(r"transcript-selected"))
+        if stored() != "hi world":
+            raise StepError(f"the stored transcript is {stored()!r}, want 'hi world'")
+        if not tap:
+            expect(units.nth(1)).to_have_class(cut)
+        use_script("hi world")
+
+        # Put hello back with the all-places option, and check that the flag is sent.
+        open_field()
+        expect(box).to_have_value("hi")
+        box.fill("hello")
+        press(field.locator(".transcript-replace-all"))
+        body = save()
+        want = {"start": 0, "end": 1, "text": "hello", "all": True, "old": "hi"}
+        if body != want:
+            raise StepError(f"保存 with all sent {body!r}, want {want!r}")
+        expect(text).to_have_text("hello world")
+        if not tap:
+            units.nth(1).click()
+            units.nth(1).click(modifiers=["Shift"])
+            root.locator(".transcript-restore-selected").click()
+            expect(units.nth(1)).not_to_have_class(cut)
+        use_script("hello world")
+
     def transcript_phone(self) -> None:
         """The phone edit in Chromium."""
         self._phone(self.browser, "chromium")
@@ -806,6 +974,75 @@ class Check:
         check_cut(False, "恢复所选")
         shot("transcript-phone-restore")
 
+        # 改字 in the menu opens the field. The field is a separate element, outside the
+        # aria-hidden menu, so the focus leaves the menu.
+        def open_field() -> None:
+            if bar.is_visible():
+                bar.locator(".transcript-cancel").tap()
+                states(False, False)
+            long_press(0)
+            states(True, False)
+            menu.locator('[data-act="replace"]').tap()
+
+        def field_in_view() -> bool:
+            return p.evaluate(
+                """() => {
+                    const f = document.querySelector(".review .transcript-replace");
+                    const r = f.getBoundingClientRect();
+                    const v = window.visualViewport;
+                    return getComputedStyle(f).position === "fixed"
+                        && r.top >= v.offsetTop - 1
+                        && r.bottom <= v.offsetTop + v.height + 1
+                        && r.left >= v.offsetLeft - 1
+                        && r.right <= v.offsetLeft + v.width + 1;
+                }"""
+            )
+
+        def phone_field(field) -> None:
+            if p.evaluate("!!document.activeElement.closest('[aria-hidden=\"true\"]')"):
+                raise StepError("the focus stays in the aria-hidden menu after 改字")
+            if not field_in_view():
+                raise StepError("the 改字 field is not fixed inside the visual viewport")
+            size = p.evaluate(
+                "e => parseFloat(getComputedStyle(e).fontSize)",
+                field.locator(".transcript-replace-input").element_handle(),
+            )
+            if size < 16:
+                raise StepError(f"the 改字 input is {size}px, under 16px, so iOS would zoom")
+            for button in field.locator("button").all():
+                b = button.bounding_box()
+                if b["width"] < 44 or b["height"] < 44:
+                    raise StepError(f"a 改字 button is {b['width']}x{b['height']} px, under 44x44")
+            # A keyboard shrinks the visual viewport. A test browser shows no keyboard, so the
+            # step shrinks the viewport, and the field must follow the new bottom edge.
+            p.set_viewport_size({"width": NARROW, "height": 480})
+            try:
+                p.wait_for_function(
+                    """() => {
+                        const f = document.querySelector(".review .transcript-replace");
+                        const r = f.getBoundingClientRect();
+                        const v = window.visualViewport;
+                        return r.bottom <= v.offsetTop + v.height + 1 && r.bottom > v.height - 80;
+                    }"""
+                )
+            except PlaywrightTimeoutError as e:
+                raise StepError("the 改字 field did not follow the shrunken viewport") from e
+            if not field_in_view():
+                raise StepError("the 改字 field is outside the shrunken visual viewport")
+            p.set_viewport_size({"width": NARROW, "height": 844})
+            p.wait_for_timeout(100)
+
+        self._replace_flow(
+            p,
+            ctx,
+            root,
+            open_field,
+            lambda: shot("transcript-phone-replace"),
+            tap=True,
+            phone=phone_field,
+        )
+        states(False, False)
+
         # With text around the selection, the menu must not sit on a unit that the user can
         # still tap. The step adds filler units (not part of the transcript data), first
         # before the two real units, then after them. A tap on a filler does nothing.
@@ -922,7 +1159,7 @@ class Check:
         if info["announced"] != 1:
             raise StepError(f"{info['announced']} action groups are announced, want 1")
         labels = [b["label"] for b in info["buttons"]]
-        if labels != ["删除", "恢复", "试听", "取消"]:
+        if labels != ["删除", "恢复", "试听", "改字", "取消"]:
             raise StepError(f"the menu buttons are {labels}")
         for b in info["buttons"]:
             if b["w"] < 44 or b["h"] < 44:
@@ -1203,6 +1440,7 @@ class Check:
             ("load error and retry", self.retry),
             ("transcript: show, seek, use as script", self.transcript),
             ("transcript: select, cut, restore", self.transcript_select),
+            ("transcript: replace on desktop", self.transcript_replace),
             ("transcript: phone menu in Chromium", self.transcript_phone),
             ("transcript: phone menu in WebKit", self.transcript_phone_webkit),
             ("render", self.render),
@@ -1238,11 +1476,11 @@ def main(argv: list[str] | None = None) -> int:
     # An old screenshot must never sit next to the summary of a new run.
     # Delete only the names that this tool writes: --out can hold other files.
     old_files = [out / "summary.md"]
-    for name in ("project", "review", "transcript", "render"):
+    for name in ("project", "review", "transcript", "transcript-replace", "render"):
         old_files += [out / f"{name}-{width}.png" for width in (WIDE, NARROW)]
     old_files += [
         out / f"transcript-phone-{state}-{NARROW}{suffix}.png"
-        for state in ("select", "cut", "restore")
+        for state in ("select", "cut", "restore", "replace")
         for suffix in ("", "-webkit")
     ]
     for old in old_files:
