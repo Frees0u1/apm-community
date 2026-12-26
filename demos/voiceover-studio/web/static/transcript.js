@@ -233,7 +233,7 @@
   var MENU_GAP = 6;
 
   // placeMenu shows the menu above the first selected unit, or below the last one when
-  // the space above is outside the screen. It hides the menu when no touch selection
+  // the space above is outside the screen (st.menuBelow asks for the other order). It hides the menu when no touch selection
   // exists, or when the selection scrolled out of the text box.
   function placeMenu(root, st) {
     var menu = root.querySelector(".transcript-menu");
@@ -258,8 +258,18 @@
     var b = box.getBoundingClientRect();
     var h = menu.offsetHeight;
     var w = menu.offsetWidth;
-    var above = top.top - h - MENU_GAP;
-    var y = above >= 0 ? above : bottom.bottom + MENU_GAP;
+    // The anchors stay inside the text box. A unit that scrolled out of the box would
+    // otherwise put the menu far from every unit that the user can see.
+    var topY = Math.max(top.top, view.top);
+    var bottomY = Math.min(bottom.bottom, view.bottom);
+    var above = topY - h - MENU_GAP;
+    var below = bottomY + MENU_GAP;
+    // The menu covers about two lines of text. It goes on the side that the selection is
+    // not growing to, so that the next tap lands on a unit and not on a menu button.
+    // A side with no room on the screen gives way to the other side.
+    var y;
+    if (st.menuBelow) y = below + h <= window.innerHeight ? below : above;
+    else y = above >= 0 ? above : below;
     var x = Math.max(0, Math.min(top.left - b.left, b.width - w));
     menu.style.left = x + "px";
     menu.style.top = (y - b.top) + "px";
@@ -298,12 +308,14 @@
     st.sel = { lo: Math.min(a, b), hi: Math.max(a, b) };
     // Only a touch selection opens the menu.
     st.menu = lastTouch;
+    st.menuBelow = false;
     paint(root, st);
   }
 
   function clear(root, st) {
     st.sel = null;
     st.menu = false;
+    st.menuBelow = false;
     paint(root, st);
   }
 
@@ -372,7 +384,11 @@
       }
       paint(root, st);
     } else {
+      var up = idx < sel.lo;
       select(root, st, st.anchor === undefined ? sel.lo : st.anchor, idx);
+      // The selection grows upward: the menu goes below it, and the units above stay free.
+      st.menuBelow = up;
+      paint(root, st);
     }
     reveal(st, idx);
   }
@@ -496,6 +512,10 @@
     var menuBtn = t.closest(".transcript-menu [data-act]");
     if (menuBtn) {
       var what = menuBtn.dataset.act;
+      // The menu has aria-hidden. A button in it must not keep the focus, or the browser
+      // ignores aria-hidden and a screen reader announces two action groups.
+      var field = root.querySelector(".transcript-text");
+      if (field) field.focus({ preventScroll: true });
       return what === "cancel" ? clear(root, st) : act(root, st, what);
     }
     if (t.closest(".transcript-cut-selected")) return act(root, st, "cut");

@@ -25,6 +25,9 @@ from voiceover_e2e.server import make_audio, module_dir, running_studio, work_di
 
 WIDE = 1280
 NARROW = 390
+# The gap between the selection menu and the selected units: MENU_GAP in transcript.js.
+MENU_GAP = 6
+GAP_SLACK = 3
 SHORT_MS = 15_000
 RECORD_MS = 40_000
 DETECT_MS = 90_000
@@ -724,13 +727,27 @@ class Check:
 
         # A scroll of the page moves the menu with the selection: it keeps its place
         # next to the units, above or below, still inside the screen.
+        # The step fails when the page did not scroll: then the check would prove nothing.
+        before = p.evaluate("window.scrollY")
         p.evaluate("window.scrollBy(0, 60)")
+        if p.evaluate("window.scrollY") == before:
+            p.evaluate("window.scrollBy(0, -60)")
         p.wait_for_timeout(100)
+        if p.evaluate("window.scrollY") == before:
+            raise StepError("the page did not scroll, so the scroll check proves nothing")
         self._check_menu(p, bar)
-        p.evaluate("window.scrollBy(0, -60)")
-        p.wait_for_timeout(100)
 
         # 取消 in the menu clears the selection.
+        menu.locator('[data-act="cancel"]').tap()
+        states(False, False)
+
+        # A selection that grows upward puts the menu below it, so the next tap on a unit
+        # above lands on the unit and not on a menu button.
+        long_press(1)
+        states(False, True)
+        units.nth(0).tap()
+        states(True, True)
+        self._check_menu(p, bar, side="below")
         menu.locator('[data-act="cancel"]').tap()
         states(False, False)
 
@@ -762,6 +779,16 @@ class Check:
         states(False, False)
         p.evaluate("window.removeEventListener('click', window.__blockClick, true)")
 
+        # A tap on a menu button must not leave the focus in the aria-hidden menu.
+        # 试听 keeps the selection, so the menu stays open with the focus moved out.
+        select_both()
+        menu.locator('[data-act="audition"]').tap()
+        states(True, True)
+        if p.evaluate("!!document.activeElement.closest('[aria-hidden=\"true\"]')"):
+            raise StepError("the focus stays in the aria-hidden menu after a tap on 试听")
+        menu.locator('[data-act="cancel"]').tap()
+        states(False, False)
+
         # 删除所选 cuts both units.
         select_both()
         menu.locator('[data-act="cut"]').tap()
@@ -781,8 +808,13 @@ class Check:
         if not types or types - {"touch"}:
             raise StepError(f"the step saw pointer types {sorted(types)}, want only touch")
 
-    def _check_menu(self, p: Page, bar) -> None:
-        """The selection menu and the page-flow action group, while two units are selected."""
+    def _check_menu(self, p: Page, bar, side: str | None = None) -> None:
+        """The selection menu and the page-flow action group, while two units are selected.
+
+        The menu must touch the selection: its bottom edge is MENU_GAP px above the first
+        selected unit, or its top edge is MENU_GAP px below the last one. With side set,
+        the menu must be on that side.
+        """
         info = p.evaluate(
             """() => {
                 const box = (e) => { const x = e.getBoundingClientRect();
@@ -832,6 +864,18 @@ class Check:
             )
             if not apart:
                 raise StepError(f"the menu covers the selected unit {i}")
+        first, last = info["selected"][0], info["selected"][-1]
+        gap_above = first["y"] - (m["y"] + m["h"])
+        gap_below = m["y"] - (last["y"] + last["h"])
+        near_above = abs(gap_above - MENU_GAP) <= GAP_SLACK
+        near_below = abs(gap_below - MENU_GAP) <= GAP_SLACK
+        if not (near_above or near_below):
+            raise StepError(
+                f"the menu is not next to the selection: {gap_above:.1f} px above the first "
+                f"unit, {gap_below:.1f} px below the last, want {MENU_GAP} px"
+            )
+        if side and (near_above if side == "above" else near_below) is False:
+            raise StepError(f"the menu is not {side} the selection")
         if not info["menuHidden"]:
             raise StepError("the menu has no aria-hidden")
         if info["announced"] != 1:
