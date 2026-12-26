@@ -232,9 +232,9 @@
   // group that a screen reader announces (the menu has aria-hidden).
   var MENU_GAP = 6;
 
-  // placeMenu shows the menu above the first selected unit, or below the last one when
-  // the space above is outside the screen (st.menuBelow asks for the other order). It hides the menu when no touch selection
-  // exists, or when the selection scrolled out of the text box.
+  // placeMenu puts the menu next to the selection, where no unit is under it. It hides
+  // the menu when no touch selection exists, or when the selection scrolled out of the
+  // text box.
   function placeMenu(root, st) {
     var menu = root.querySelector(".transcript-menu");
     var box = root.querySelector(".transcript");
@@ -262,17 +262,47 @@
     // otherwise put the menu far from every unit that the user can see.
     var topY = Math.max(top.top, view.top);
     var bottomY = Math.min(bottom.bottom, view.bottom);
-    var above = topY - h - MENU_GAP;
-    var below = bottomY + MENU_GAP;
-    // The menu covers about two lines of text. It goes on the side that the selection is
-    // not growing to, so that the next tap lands on a unit and not on a menu button.
-    // A side with no room on the screen gives way to the other side.
-    var y;
-    if (st.menuBelow) y = below + h <= window.innerHeight ? below : above;
-    else y = above >= 0 ? above : below;
     var x = Math.max(0, Math.min(top.left - b.left, b.width - w));
+    // The menu is about two lines tall. A tap on a unit under a menu button would send an
+    // edit and not extend the selection. So the menu takes the first place that is on
+    // the screen and covers no visible unit: above the selection, below it, above the
+    // text box, below the text box. The text box places are far from the selection, and
+    // they cover no unit at all.
+    var spots = [
+      topY - h - MENU_GAP,
+      bottomY + MENU_GAP,
+      view.top - h - MENU_GAP,
+      view.bottom + MENU_GAP
+    ];
+    var shown = visibleUnits(root, view);
+    var y = null;
+    for (var s = 0; s < spots.length && y === null; s++) {
+      var onScreen = spots[s] >= 0 && spots[s] + h <= window.innerHeight;
+      if (onScreen && !covers(shown, b.left + x, spots[s], w, h)) y = spots[s];
+    }
+    if (y === null) y = spots[0] >= 0 ? spots[0] : spots[1];
     menu.style.left = x + "px";
     menu.style.top = (y - b.top) + "px";
+  }
+
+  // visibleUnits lists the rectangles of the units that show inside the text box.
+  function visibleUnits(root, view) {
+    var out = [];
+    root.querySelectorAll(".transcript-unit").forEach(function (node) {
+      Array.prototype.forEach.call(node.getClientRects(), function (r) {
+        // Only the part inside the text box shows. The box clips the rest.
+        var top = Math.max(r.top, view.top);
+        var bottom = Math.min(r.bottom, view.bottom);
+        if (bottom > top) out.push({ left: r.left, right: r.right, top: top, bottom: bottom });
+      });
+    });
+    return out;
+  }
+
+  function covers(rects, x, y, w, h) {
+    return rects.some(function (r) {
+      return r.left < x + w && r.right > x && r.top < y + h && r.bottom > y;
+    });
   }
 
   // placeMenus keeps every open menu at its selection after a scroll or a resize.
@@ -290,6 +320,8 @@
   function reveal(st, i) {
     var u = st.units[i];
     if (u && u.node.scrollIntoView) u.node.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // The scroll event comes later. Place the menu for the new scroll position now.
+    placeMenus();
   }
 
   // clearOthers drops the selection of every other panel. The page has one panel for
@@ -308,14 +340,12 @@
     st.sel = { lo: Math.min(a, b), hi: Math.max(a, b) };
     // Only a touch selection opens the menu.
     st.menu = lastTouch;
-    st.menuBelow = false;
     paint(root, st);
   }
 
   function clear(root, st) {
     st.sel = null;
     st.menu = false;
-    st.menuBelow = false;
     paint(root, st);
   }
 
@@ -384,11 +414,7 @@
       }
       paint(root, st);
     } else {
-      var up = idx < sel.lo;
       select(root, st, st.anchor === undefined ? sel.lo : st.anchor, idx);
-      // The selection grows upward: the menu goes below it, and the units above stay free.
-      st.menuBelow = up;
-      paint(root, st);
     }
     reveal(st, idx);
   }

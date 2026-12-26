@@ -606,23 +606,29 @@ class Check:
 
         def centre(i: int) -> tuple[float, float]:
             units.nth(i).scroll_into_view_if_needed()
+            # The nested text box and the page both scroll. Centre the unit in both, so the
+            # point that a synthetic WebKit event uses is on the unit.
+            units.nth(i).evaluate("e => e.scrollIntoView({ block: 'center' })")
+            p.wait_for_timeout(50)
             b = units.nth(i).bounding_box()
             return b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
 
         def touch(kind: str, points: list[dict]) -> None:
             cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
 
-        def pointer(kind: str, x: float, y: float) -> None:
-            # WebKit only: a synthetic pointer event of a finger, sent to the element at the point.
-            p.evaluate(
-                """([kind, x, y]) => {
-                    const target = document.elementFromPoint(x, y);
-                    target.dispatchEvent(new PointerEvent(kind, {
+        def pointer(kind: str, i: int, dy: float = 0) -> None:
+            # WebKit only: a synthetic pointer event of a finger, sent to unit i at the
+            # centre of the unit, moved by dy px.
+            units.nth(i).evaluate(
+                """(e, [kind, dy]) => {
+                    const r = e.getBoundingClientRect();
+                    e.dispatchEvent(new PointerEvent(kind, {
                         bubbles: true, cancelable: true, composed: true, pointerType: "touch",
                         pointerId: 7, isPrimary: true, button: 0,
-                        buttons: kind === "pointerup" ? 0 : 1, clientX: x, clientY: y }));
+                        buttons: kind === "pointerup" ? 0 : 1,
+                        clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 + dy }));
                 }""",
-                [kind, x, y],
+                [kind, dy],
             )
 
         def long_press(i: int) -> None:
@@ -630,32 +636,32 @@ class Check:
             if cdp:
                 touch("touchStart", [{"x": x, "y": y}])
             else:
-                pointer("pointerdown", x, y)
+                pointer("pointerdown", i)
             # The page waits LONG_PRESS_MS (400 ms) before it selects.
             p.wait_for_timeout(700)
             if cdp:
                 touch("touchEnd", [])
             else:
-                pointer("pointerup", x, y)
+                pointer("pointerup", i)
 
         def swipe(i: int) -> None:
             x, y = centre(i)
             if cdp:
                 touch("touchStart", [{"x": x, "y": y}])
             else:
-                pointer("pointerdown", x, y)
+                pointer("pointerdown", i)
             for step in range(1, 7):
                 if cdp:
                     touch("touchMove", [{"x": x, "y": y - 8 * step}])
                 else:
-                    pointer("pointermove", x, y - 8 * step)
+                    pointer("pointermove", i, -8 * step)
                 p.wait_for_timeout(20)
             # The finger stays down longer than a long press. A scroll must not select.
             p.wait_for_timeout(700)
             if cdp:
                 touch("touchEnd", [])
             else:
-                pointer("pointerup", x, y - 48)
+                pointer("pointerup", i, -48)
 
         def states(*want: bool) -> None:
             for i, w in enumerate(want):
@@ -741,16 +747,6 @@ class Check:
         menu.locator('[data-act="cancel"]').tap()
         states(False, False)
 
-        # A selection that grows upward puts the menu below it, so the next tap on a unit
-        # above lands on the unit and not on a menu button.
-        long_press(1)
-        states(False, True)
-        units.nth(0).tap()
-        states(True, True)
-        self._check_menu(p, bar, side="below")
-        menu.locator('[data-act="cancel"]').tap()
-        states(False, False)
-
         # A swipe over the transcript selects nothing.
         swipe(0)
         states(False, False)
@@ -803,17 +799,47 @@ class Check:
         check_cut(False, "恢复所选")
         shot("transcript-phone-restore")
 
+        # With text around the selection, the menu must not sit on a unit that the user can
+        # still tap. The step adds filler units (not part of the transcript data), first
+        # before the two real units, then after them. A tap on a filler does nothing.
+        def filler(where: str) -> None:
+            p.evaluate(
+                """(where) => {
+                    const t = document.querySelector(".review .transcript-text");
+                    const at = where === "before" ? t.firstChild : null;
+                    for (let i = 0; i < 80; i++) {
+                        const b = document.createElement("button");
+                        b.type = "button";
+                        b.className = "transcript-unit";
+                        b.dataset.filler = "1";
+                        b.textContent = "filler" + i;
+                        t.insertBefore(b, at);
+                        t.insertBefore(document.createTextNode(" "), at);
+                    }
+                }""",
+                where,
+            )
+
+        units = root.locator(".transcript-unit:not([data-filler])")
+        for where in ("before", "after"):
+            filler(where)
+            select_both()
+            self._check_menu(p, bar, adjacent=where == "before")
+            menu.locator('[data-act="cancel"]').tap()
+            states(False, False)
+
         # Every pointer event of the step came from a finger.
         types = set(p.evaluate("window.__pointerTypes"))
         if not types or types - {"touch"}:
             raise StepError(f"the step saw pointer types {sorted(types)}, want only touch")
 
-    def _check_menu(self, p: Page, bar, side: str | None = None) -> None:
+    def _check_menu(self, p: Page, bar, adjacent: bool = True) -> None:
         """The selection menu and the page-flow action group, while two units are selected.
 
-        The menu must touch the selection: its bottom edge is MENU_GAP px above the first
-        selected unit, or its top edge is MENU_GAP px below the last one. With side set,
-        the menu must be on that side.
+        The menu covers no unit that shows. With adjacent set, it also touches the
+        selection: its bottom edge is MENU_GAP px above the first selected unit, or its
+        top edge is MENU_GAP px below the last one. Without it, the menu may sit at the
+        edge of the text box, because text above and below the selection leaves no room.
         """
         info = p.evaluate(
             """() => {
@@ -833,6 +859,7 @@ class Check:
                     text: box(text),
                     transcript: box(root.querySelector(".transcript")),
                     selected: [...root.querySelectorAll(".transcript-selected")].map(box),
+                    units: [...root.querySelectorAll(".transcript-unit")].map(box),
                     buttons: [...menu.querySelectorAll("button")].map(
                         (e) => ({ label: e.textContent, tab: e.tabIndex, ...box(e) })),
                     range: menu.querySelector(".transcript-range").textContent.trim(),
@@ -855,7 +882,15 @@ class Check:
         t = info["transcript"]
         if m["x"] < t["x"] - 0.5 or m["x"] + m["w"] > t["x"] + t["w"] + 0.5:
             raise StepError("the menu leaves the transcript box sideways")
-        for i, s in enumerate(info["selected"]):
+        # The menu covers no unit that shows: a tap on that unit would hit a menu button.
+        text = info["text"]
+        for i, s in enumerate(info["units"]):
+            # The text box clips a unit. Only the part inside the box shows.
+            top = max(s["y"], text["y"])
+            bottom = min(s["y"] + s["h"], text["y"] + text["h"])
+            if bottom <= top:
+                continue
+            s = {**s, "y": top, "h": bottom - top}
             apart = (
                 m["y"] + m["h"] <= s["y"] + 0.5
                 or s["y"] + s["h"] <= m["y"] + 0.5
@@ -863,19 +898,18 @@ class Check:
                 or s["x"] + s["w"] <= m["x"] + 0.5
             )
             if not apart:
-                raise StepError(f"the menu covers the selected unit {i}")
-        first, last = info["selected"][0], info["selected"][-1]
-        gap_above = first["y"] - (m["y"] + m["h"])
-        gap_below = m["y"] - (last["y"] + last["h"])
-        near_above = abs(gap_above - MENU_GAP) <= GAP_SLACK
-        near_below = abs(gap_below - MENU_GAP) <= GAP_SLACK
-        if not (near_above or near_below):
-            raise StepError(
-                f"the menu is not next to the selection: {gap_above:.1f} px above the first "
-                f"unit, {gap_below:.1f} px below the last, want {MENU_GAP} px"
-            )
-        if side and (near_above if side == "above" else near_below) is False:
-            raise StepError(f"the menu is not {side} the selection")
+                raise StepError(f"the menu covers the unit {i}: menu {m}, unit {s}, text {text}")
+        if adjacent:
+            first, last = info["selected"][0], info["selected"][-1]
+            gap_above = first["y"] - (m["y"] + m["h"])
+            gap_below = m["y"] - (last["y"] + last["h"])
+            near_above = abs(gap_above - MENU_GAP) <= GAP_SLACK
+            near_below = abs(gap_below - MENU_GAP) <= GAP_SLACK
+            if not (near_above or near_below):
+                raise StepError(
+                    f"the menu is not next to the selection: {gap_above:.1f} px above the "
+                    f"first unit, {gap_below:.1f} px below the last, want {MENU_GAP} px"
+                )
         if not info["menuHidden"]:
             raise StepError("the menu has no aria-hidden")
         if info["announced"] != 1:
