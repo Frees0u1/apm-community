@@ -285,35 +285,66 @@ func TestWhisperArgsHints(t *testing.T) {
 
 // AC-5: the cut-off. The prompt stops before the first hint that does not fit.
 func TestWhisperPromptBudget(t *testing.T) {
-	base := strings.Repeat("字", 40)
-	long := strings.Repeat("词", 30)
-	// 40 + (1+30) = 71, then + (1+30) = 102 > 100: the second long hint is out.
-	// A later short hint is out too: the cut-off is a stop, not a skip.
-	got := buildPrompt(base, []string{long, strings.Repeat("乙", 30), "短"})
-	want := base + promptSeparator + long
+	base := strings.Repeat("字", 20) // 60 bytes
+	h1, h2, h3 := strings.Repeat("词", 20), strings.Repeat("乙", 20), strings.Repeat("丙", 20)
+	// Each hint takes 60 bytes and a 3-byte separator: 60 + 63 + 63 = 186, then
+	// + 63 = 249 > 224, so h3 is out. A later short hint is out too: the
+	// cut-off is a stop, not a skip.
+	got := buildPrompt(base, []string{h1, h2, h3, "短"})
+	want := base + promptSeparator + h1 + promptSeparator + h2
 	if got != want {
 		t.Errorf("prompt = %q, want %q", got, want)
 	}
-	if n := utf8.RuneCountInString(got); n > maxPromptRunes {
-		t.Errorf("prompt has %d runes", n)
-	}
 	// A hint that fits exactly is kept.
-	exact := strings.Repeat("丙", maxPromptRunes-40-1)
-	if got := buildPrompt(base, []string{exact}); utf8.RuneCountInString(got) != maxPromptRunes {
-		t.Errorf("exact hint: %d runes", utf8.RuneCountInString(got))
+	exact := strings.Repeat("x", maxPromptBytes-len(base)-len(promptSeparator))
+	if got := buildPrompt(base, []string{exact}); len(got) != maxPromptBytes {
+		t.Errorf("exact hint: %d bytes", len(got))
 	}
 	// With no asr.prompt, there is no separator in the budget.
-	if got := buildPrompt("", []string{strings.Repeat("丁", maxPromptRunes)}); utf8.RuneCountInString(got) != maxPromptRunes {
-		t.Errorf("no base: %d runes", utf8.RuneCountInString(got))
+	if got := buildPrompt("", []string{strings.Repeat("y", maxPromptBytes)}); len(got) != maxPromptBytes {
+		t.Errorf("no base: %d bytes", len(got))
+	}
+}
+
+// The budget counts bytes, not runes: the tokenizer can need one token for each
+// byte of a rare character, so a rune count gives no bound on the tokens.
+func TestWhisperPromptBudgetCountsBytes(t *testing.T) {
+	base := "以下是普通话。"
+	rare := strings.Repeat("\U00020000", 40) // CJK Extension B: 40 runes, 160 bytes
+	emoji := strings.Repeat("😀", 20)         // 20 runes, 80 bytes
+	for _, tc := range []struct {
+		name  string
+		hints []string
+		kept  int // hints that fit
+	}{
+		{"rare characters fit", []string{rare}, 1},
+		{"rare characters over the budget", []string{rare, rare + "a"}, 1},
+		{"emoji over the budget", []string{rare, emoji}, 1},
+		{"emoji fit", []string{emoji, emoji + "a"}, 2},
+	} {
+		got := buildPrompt(base, tc.hints)
+		if len(got) > maxPromptBytes {
+			t.Errorf("%s: %d bytes, over %d", tc.name, len(got), maxPromptBytes)
+		}
+		if !strings.HasPrefix(got, base) {
+			t.Errorf("%s: asr.prompt is not first and whole", tc.name)
+		}
+		if n := strings.Count(got, promptSeparator); n != tc.kept {
+			t.Errorf("%s: %d hints kept, want %d", tc.name, n, tc.kept)
+		}
+	}
+	// The same hints pass a rune count of 100 but not the byte budget.
+	if runes := utf8.RuneCountInString(base + promptSeparator + rare + promptSeparator + rare); runes > 100 {
+		t.Fatalf("test setup: %d runes", runes)
 	}
 }
 
 // AC-5: asr.prompt alone fills (or passes) the budget: no hint, no cut.
 func TestWhisperPromptKeepsBase(t *testing.T) {
-	for _, n := range []int{maxPromptRunes, maxPromptRunes + 50} {
-		base := strings.Repeat("基", n)
+	for _, n := range []int{maxPromptBytes, maxPromptBytes + 50} {
+		base := strings.Repeat("b", n)
 		if got := buildPrompt(base, []string{"a", "b"}); got != base {
-			t.Errorf("base of %d runes changed: %d runes", n, utf8.RuneCountInString(got))
+			t.Errorf("base of %d bytes changed: %d bytes", n, len(got))
 		}
 	}
 }

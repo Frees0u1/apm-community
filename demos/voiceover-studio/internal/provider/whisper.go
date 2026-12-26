@@ -86,24 +86,27 @@ func (w *whisperCPP) whisperArgs(wav, outPrefix string, hints []string) []string
 	return args
 }
 
-// maxPromptRunes is the length limit, in runes, of the whole whisper.cpp prompt
-// when hints are added. whisper.cpp keeps only the last n_text_ctx/2 tokens of
-// the prompt: 224 tokens for the standard models. A longer prompt loses its
-// start, and its start is asr.prompt. One CJK rune can take about 2 tokens, so
-// 100 runes are about 200 tokens in the worst case. That is under 224 tokens.
+// maxPromptBytes is the length limit, in UTF-8 bytes, of the whole whisper.cpp
+// prompt when hints are added. whisper.cpp keeps only the last n_text_ctx/2
+// tokens of the prompt: 224 tokens for the standard models. A longer prompt
+// loses its start, and its start is asr.prompt. The tokenizer works on bytes,
+// and each token covers at least one byte. So a prompt of at most 224 bytes has
+// at most 224 tokens, for any text: an uncommon CJK character (3 bytes) can take
+// 3 tokens, and a character of 4 bytes (emoji, CJK Extension B) can take 4. A
+// count of runes gives no such bound.
 // The limit does not cut asr.prompt: when asr.prompt alone is longer, no hint is
 // added.
-const maxPromptRunes = 100
+const maxPromptBytes = 224
 
 // promptSeparator separates asr.prompt and the hints in the prompt.
 const promptSeparator = "，"
 
 // buildPrompt returns asr.prompt, then the hints. It removes empty and
 // repeated hints. It stops before the first hint that would take the prompt over
-// maxPromptRunes, so asr.prompt is always whole and first.
+// maxPromptBytes, so asr.prompt is always whole and first.
 func buildPrompt(base string, hints []string) string {
 	out := base
-	n := utf8.RuneCountInString(out)
+	n := len(out)
 	seen := map[string]bool{}
 	for _, h := range hints {
 		h = strings.TrimSpace(h)
@@ -111,11 +114,11 @@ func buildPrompt(base string, hints []string) string {
 			continue
 		}
 		seen[h] = true
-		add := utf8.RuneCountInString(h)
+		add := len(h)
 		if out != "" {
-			add += utf8.RuneCountInString(promptSeparator)
+			add += len(promptSeparator)
 		}
-		if n+add > maxPromptRunes {
+		if n+add > maxPromptBytes {
 			break
 		}
 		if out != "" {

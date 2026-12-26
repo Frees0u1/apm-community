@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strings"
 	"unicode/utf8"
 
 	"voiceover-studio/internal/align"
@@ -36,31 +37,57 @@ func spread(t0, t1 float64, parts []string) []provider.Word {
 	return out
 }
 
-// matchRuns returns the start indices of the runs that a replacement changes,
-// from left to right. The run at sel is always one. With all, every other run of
-// n units whose joined text equals old is one too, if it overlaps no earlier
-// run. The scan reads the original units only, so a run that a replacement
-// makes is never matched again.
-func matchRuns(units []provider.Word, sel, n int, old string, all bool) []int {
+// matchRuns returns the runs that a replacement changes, from left to right. The
+// run at sel, n units long, is always one. With all, every other run of units
+// whose joined text equals old is one too (see runLen), if it overlaps no
+// earlier run. The scan reads the original units only, so a run that a
+// replacement makes is never matched again. A glossary has no selection: it
+// passes sel = -1.
+func matchRuns(units []provider.Word, sel, n int, old string, all bool) []run {
 	if !all {
-		return []int{sel}
+		return []run{{sel, n}}
 	}
-	var runs []int
+	var runs []run
 	for i := 0; i < len(units); {
-		switch {
-		case i == sel:
-			runs = append(runs, i)
+		if i == sel {
+			runs = append(runs, run{i, n})
 			i += n
-		case i < sel && i+n > sel:
-			i++ // overlaps the selected run
-		case i+n <= len(units) && align.JoinText(units[i:i+n]) == old:
-			runs = append(runs, i)
-			i += n
-		default:
-			i++
+			continue
 		}
+		m := runLen(units, i, old)
+		if m == 0 || (i < sel && i+m > sel) { // no match, or it overlaps the selected run
+			i++
+			continue
+		}
+		runs = append(runs, run{i, m})
+		i += m
 	}
 	return runs
+}
+
+// run is a stretch of n units that starts at index at.
+type run struct{ at, n int }
+
+// runLen returns the number of units from units[i] whose joined text equals old,
+// or 0 when no such run starts at i. It works on the joined text, not on a unit
+// count: a recognizer can give one unit for several characters (whisper has
+// tokens of two Han characters), so the same text can be a different number of
+// units in two transcripts. A longer join always starts with a shorter one, so
+// the scan stops as soon as the join is no longer a prefix of old.
+func runLen(units []provider.Word, i int, old string) int {
+	if old == "" {
+		return 0
+	}
+	for j := i + 1; j <= len(units); j++ {
+		joined := align.JoinText(units[i:j])
+		if joined == old {
+			return j - i
+		}
+		if !strings.HasPrefix(old, joined) {
+			return 0
+		}
+	}
+	return 0
 }
 
 // sameTexts reports whether the units have exactly the texts in parts.
@@ -82,15 +109,15 @@ func sameTexts(units []provider.Word, parts []string) bool {
 func replaceRuns(units []provider.Word, sel, n int, old string, parts []string, all bool) []provider.Word {
 	next := make([]provider.Word, 0, len(units))
 	pos := 0
-	for _, at := range matchRuns(units, sel, n, old, all) {
-		next = append(next, units[pos:at]...)
-		run := units[at : at+n]
-		if sameTexts(run, parts) {
-			next = append(next, run...)
+	for _, r := range matchRuns(units, sel, n, old, all) {
+		next = append(next, units[pos:r.at]...)
+		from := units[r.at : r.at+r.n]
+		if sameTexts(from, parts) {
+			next = append(next, from...)
 		} else {
-			next = append(next, spread(run[0].Start, run[n-1].End, parts)...)
+			next = append(next, spread(from[0].Start, from[r.n-1].End, parts)...)
 		}
-		pos = at + n
+		pos = r.at + r.n
 	}
 	return append(next, units[pos:]...)
 }
@@ -98,16 +125,16 @@ func replaceRuns(units []provider.Word, sel, n int, old string, parts []string, 
 // applyGlossary applies the pairs to units in list order, so a later pair sees
 // the result of an earlier one. Each pair replaces every non-overlapping run of
 // units whose joined text equals the old text, from left to right, the same way
-// as a replacement with all. It never changes units.
+// as a replacement with all. The match is on the joined text, so a recognizer
+// unit that holds several characters matches too. It never changes units.
 func applyGlossary(units []provider.Word, glossary []store.GlossaryPair) []provider.Word {
 	out := append([]provider.Word(nil), units...)
 	for _, g := range glossary {
-		n := len(provider.SplitText(g.Old))
 		parts := provider.SplitText(g.New)
-		if n == 0 || len(parts) == 0 {
+		if len(parts) == 0 {
 			continue
 		}
-		out = replaceRuns(out, -1, n, g.Old, parts, true)
+		out = replaceRuns(out, -1, 0, g.Old, parts, true)
 	}
 	return out
 }

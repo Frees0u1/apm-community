@@ -124,6 +124,64 @@ func TestGlossaryUnitCountRoundTrip(t *testing.T) {
 	}
 }
 
+// The glossary matches on the joined text, not on a unit count. whisper has
+// tokens of two Han characters, so the same text can be one unit in one
+// transcript and two units in another.
+func TestApplyGlossaryMatchesJoinedText(t *testing.T) {
+	g := pairs("哈尔", "冰城")
+	tests := []struct {
+		name  string
+		units []string
+		want  []string
+	}{
+		{"one unit with two characters", []string{"嗯", "哈尔", "x"}, []string{"嗯", "冰", "城", "x"}},
+		{"two units of one character", []string{"嗯", "哈", "尔", "x"}, []string{"嗯", "冰", "城", "x"}},
+		{"both forms in one text", []string{"哈尔", "x", "哈", "尔"}, []string{"冰", "城", "x", "冰", "城"}},
+		{"the pair is a prefix of a longer unit", []string{"哈尔滨"}, []string{"哈尔滨"}},
+		{"the pair spans a longer unit", []string{"哈", "尔滨"}, []string{"哈", "尔滨"}},
+		{"old text spans three units", []string{"哈", "尔", "x"}, []string{"冰", "城", "x"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			in := unitsOf(tc.units...)
+			got := applyGlossary(in, g)
+			if !reflect.DeepEqual(texts(got), tc.want) {
+				t.Errorf("units = %q, want %q", texts(got), tc.want)
+			}
+		})
+	}
+	// A pair with a Latin old text of two units still matches, with a space.
+	got := applyGlossary(unitsOf("go", "lang", "x"), pairs("go lang", "Go"))
+	if !reflect.DeepEqual(texts(got), []string{"Go", "x"}) {
+		t.Errorf("latin units = %q", texts(got))
+	}
+}
+
+// A replacement with all matches units that hold several characters too, and
+// the stored pair then applies to the next transcript.
+func TestReplaceAllMatchesMultiCharacterUnit(t *testing.T) {
+	e := newEnv(t)
+	pid, rid := e.recording(t)
+	seedTranscript(t, e, pid, rid, unitsOf("哈尔", "x", "哈", "尔"))
+	rec := e.replacePost(pid, rid, `{"start":0,"end":1,"text":"冰城","all":true}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	got := readTranscript(t, e, pid, rid)
+	if want := []string{"冰", "城", "x", "冰", "城"}; !reflect.DeepEqual(texts(got.Units), want) {
+		t.Errorf("units = %q, want %q", texts(got.Units), want)
+	}
+	// The recognizer gives the pair "哈尔" as one unit again: the pair applies.
+	p, _ := e.st.Get(pid)
+	if !reflect.DeepEqual(p.Glossary, pairs("哈尔", "冰城")) {
+		t.Fatalf("glossary = %v", p.Glossary)
+	}
+	again := applyGlossary(unitsOf("哈尔"), p.Glossary)
+	if !reflect.DeepEqual(texts(again), []string{"冰", "城"}) {
+		t.Errorf("next stage = %q", texts(again))
+	}
+}
+
 // startRun runs a detection with a FakeASR that records its hints.
 func (e *env) glossaryRun(t *testing.T, words []provider.Word, g ...string) (provider.FakeASR, string, string) {
 	t.Helper()
