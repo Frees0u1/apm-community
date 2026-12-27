@@ -171,6 +171,12 @@ review:
       focus: config that parses, commands and links in the docs that work, every glob matches a tracked file
   criticalPaths: [".github/**", "pyproject.toml", "uv.lock", "AGENTS.md"]
 
+# Loopback ports that the implementer may reach with curl (kit rule loopback-curl). The command must start with
+# `curl -q` or `curl --disable`. 8080 is the voiceover-studio server (demos/voiceover-studio/compose.yaml).
+permissions:
+  loopbackPorts:
+    - 8080
+
 # Per-clone worker permission examples (optional). Choose the providers you run:
 #   apm-flow permissions init agy --example
 #   apm-flow permissions init claude --example
