@@ -71,6 +71,8 @@ Open `http://127.0.0.1:8790` in a browser. The server binds only to the IPv4 loo
 
 Drop one PNG, JPEG or WebP image on the page, or choose a file. The page uploads the thumbnails and the lossless WebP, shows each file's URL, width, height and byte size, and shows the Markdown snippet. Use the copy buttons to copy any URL or the Markdown.
 
+The result shows a preview image next to the file list. The preview is the widest thumbnail. If the image is too small for any thumbnail, the preview is the lossless WebP.
+
 An invalid file type or an upload error shows a message on the page. No response or server log contains the token.
 
 ## Run the tests and the checks

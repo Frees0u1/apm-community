@@ -21,19 +21,28 @@ STATES = ("empty", "drag-over", "busy", "result", "error")
 VIEWS = [(width, mode) for width in (1280, 390) for mode in ("light", "dark")]
 
 
-def png():
+def png(width, height):
     def chunk(kind, data):
         return (
             struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
         )
 
-    row = b"\0" + bytes.fromhex("2363ac") * 1600
+    row = b"\0" + bytes.fromhex("2363ac") * width
     return (
         b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", 1600, 800, 8, 2, 0, 0, 0))
-        + chunk(b"IDAT", zlib.compress(row * 800))
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(row * height))
         + chunk(b"IEND", b"")
     )
+
+
+def preview_loaded(page, src):
+    """Require exactly one image on the page: the preview, loaded from `src`."""
+    expect(page.locator("#preview-img")).to_have_attribute("src", src)
+    page.wait_for_function("""() => document.images.length === 1 && [...document.images].every(
+        img => /^https?:/.test(img.src) && img.complete && img.naturalWidth > 0)""")
+    expect(page.locator("img")).to_have_count(1)
+    expect(page.locator("#preview-img")).to_be_visible()
 
 
 class Gate:
@@ -184,7 +193,9 @@ def check(page, gate, host, origin, capture):
     capture("drag-over", errors)
     zone.dispatch_event("dragleave")
     with page.expect_request(api):
-        chooser.value.set_files({"name": "sample.png", "mimeType": "image/png", "buffer": png()})
+        chooser.value.set_files(
+            {"name": "sample.png", "mimeType": "image/png", "buffer": png(1600, 800)}
+        )
     expect(page.locator("#status")).to_contain_text("uploading")
     if not gate.received.wait(10):
         raise TimeoutError("first upload")
@@ -219,8 +230,7 @@ def check(page, gate, host, origin, capture):
             raise ValueError("Invalid WebP response")
     markdown = f"[![sample]({urls[2]})]({urls[3]})"
     expect(page.locator("#markdown-output")).to_have_text(markdown)
-    page.wait_for_function("""() => [...document.images].every(img =>
-        /^https?:/.test(img.src) && img.complete && img.naturalWidth > 0)""")
+    preview_loaded(page, urls[2])
     capture("result", errors)
     for button, value in [
         (page.locator("#copy-markdown"), markdown),
@@ -230,6 +240,19 @@ def check(page, gate, host, origin, capture):
         expect(button).to_have_text("Copied")
         if page.evaluate("navigator.clipboard.readText()") != value:
             raise ValueError("Clipboard mismatch")
+    try:
+        page.locator("#file-input").set_input_files(
+            {"name": "tiny.png", "mimeType": "image/png", "buffer": png(200, 100)}
+        )
+        expect(rows).to_have_count(1)
+        small = host + "/file/tiny-full.webp"
+        expect(rows.first.locator("td").first).to_have_text("tiny-full.webp")
+        expect(rows.first.locator("a")).to_have_attribute("href", small)
+        if gate.files["/file/tiny-full.webp"][12:16] != b"VP8L":
+            raise ValueError("Expected lossless WebP")
+        preview_loaded(page, small)
+    except Exception as error:
+        raise ValueError(f"small image preview: {error}") from error
     page.on("request", record_invalid_request)
     page.locator("#file-input").set_input_files(
         {"name": "bad.txt", "mimeType": "text/plain", "buffer": b"bad"}
@@ -276,6 +299,9 @@ def main():
                     "document.documentElement.scrollWidth > document.documentElement.clientWidth"
                 ):
                     raise ValueError("Horizontal overflow")
+                page.evaluate("""() => Promise.all(document.getAnimations()
+                    .filter(a => a.effect.getComputedTiming().iterations !== Infinity)
+                    .map(a => a.finished.catch(() => null)))""")
                 page.screenshot(path=args.out / f"{width}-{mode}-{state}.png", full_page=True)
                 if errors:
                     raise ValueError(errors)
