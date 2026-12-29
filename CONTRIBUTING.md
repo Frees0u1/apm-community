@@ -13,9 +13,9 @@
 A demo that is not Python follows the steps above, with these changes:
 
 1. Keep the demo out of the uv workspace. Add no entry to `members` in the root `pyproject.toml`.
-2. Add its checks to `checks` in `.github/apm.example.yml`. Give each check `paths: ["demos/<name>/**"]`. Add an install check first, if the demo needs one.
+2. Add its checks to `checks` in `.github/apm/config.yml`. Give each check `paths: ["demos/<name>/**"]`. Add an install check first, if the demo needs one.
 3. Add a CI job in `.github/workflows/ci.yml` that runs the same commands.
-4. Add a `review.domains` entry in `.github/apm.example.yml` for `demos/<name>/**`.
+4. Add a `review.domains` entry in `.github/apm/config.yml` for `demos/<name>/**`.
 
 ## Checks
 
@@ -28,8 +28,8 @@ uv run ruff format --check .
 uv run pytest
 ```
 
-A check in `.github/apm.example.yml` with `paths` applies only when a changed file matches one of its `paths`. For example, `uv run apm-homepage` applies to a change under `demos/apm-homepage/`.
+A check in `.github/apm/config.yml` with `paths` applies only when a changed file matches one of its `paths`. For example, `uv run apm-homepage` applies to a change under `demos/apm-homepage/`.
 
 ## Workflow
 
-This repository uses the APM workflow. The settings that all contributors share are in `.github/apm.example.yml`. Your own settings stay in your local APM profile.
+This repository uses the APM workflow. The settings that all contributors share are in `.github/apm/config.yml`. Your own settings stay in your local APM profile. Machine keys go in the `settings.yml` of each machine. For example, put `permissions.loopbackPorts: [8080]` there to reach the voiceover-studio server.
