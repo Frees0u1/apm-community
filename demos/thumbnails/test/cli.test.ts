@@ -6,7 +6,7 @@ import { makePng, startFakeServer } from "./helpers.ts";
 
 const TOKEN = "cli-secret-token";
 const cliPath = join(import.meta.dir, "..", "src", "cli.ts");
-const dir = mkdtempSync(join(tmpdir(), "pr-shots-cli-"));
+const dir = mkdtempSync(join(tmpdir(), "thumbnails-cli-"));
 const servers: { stop(): void }[] = [];
 afterAll(() => {
   servers.forEach((s) => s.stop());
@@ -17,7 +17,7 @@ afterAll(() => {
 async function runCli(args: string[], env: Record<string, string>) {
   const proc = Bun.spawn([process.execPath, cliPath, ...args], {
     cwd: dir,
-    env: { PATH: process.env.PATH ?? "", PR_SHOTS_DOTENV: join(dir, "none.env"), ...env },
+    env: { PATH: process.env.PATH ?? "", THUMBNAILS_DOTENV: join(dir, "none.env"), ...env },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -42,7 +42,7 @@ describe("cli", () => {
     expect(r.code).toBe(0);
     expect(server.requests).toHaveLength(3); // 320, 640 and lossless
     expect(r.stdout.trim()).toBe(
-      `[![shot](${server.url}/file/pr-shots/shot-640.webp)](${server.url}/file/pr-shots/shot-full.webp)`,
+      `[![shot](${server.url}/file/thumbnails/shot-640.webp)](${server.url}/file/thumbnails/shot-full.webp)`,
     );
   });
 
@@ -67,12 +67,12 @@ describe("cli", () => {
     expect(r.stderr).toContain("IMGBED_BASE_URL");
   });
 
-  test("reads the dotenv file named by PR_SHOTS_DOTENV (AC-7)", async () => {
+  test("reads the dotenv file named by THUMBNAILS_DOTENV (AC-7)", async () => {
     const server = startFakeServer();
     servers.push(server);
     const envFile = join(dir, "custom.env");
     writeFileSync(envFile, `IMGBED_BASE_URL=${server.url}\nIMGBED_API_TOKEN=${TOKEN}\nIMGBED_UPLOAD_FOLDER=from-file\n`);
-    const r = await runCli([await writeImage("h.png", 100, 100)], { PR_SHOTS_DOTENV: envFile });
+    const r = await runCli([await writeImage("h.png", 100, 100)], { THUMBNAILS_DOTENV: envFile });
     expect(r.code).toBe(0);
     expect(server.requests[0]!.query.get("uploadFolder")).toBe("from-file");
     expect(server.requests[0]!.authorization).toBe(`Bearer ${TOKEN}`);

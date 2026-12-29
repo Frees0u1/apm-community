@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "pr-shots-config-"));
+const dir = mkdtempSync(join(tmpdir(), "thumbnails-config-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const none = join(dir, "missing.env");
 
@@ -17,9 +17,9 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ IMGBED_BASE_URL: "http://h.test" }, none)).toThrow(/IMGBED_API_TOKEN/);
   });
 
-  test("uses the defaults cfr2 and pr-shots and trims a trailing slash (AC-5)", () => {
+  test("uses the defaults cfr2 and thumbnails and trims a trailing slash (AC-5)", () => {
     const cfg = loadConfig({ IMGBED_BASE_URL: "http://h.test/", IMGBED_API_TOKEN: "t" }, none);
-    expect(cfg).toEqual({ baseUrl: "http://h.test", token: "t", channel: "cfr2", folder: "pr-shots" });
+    expect(cfg).toEqual({ baseUrl: "http://h.test", token: "t", channel: "cfr2", folder: "thumbnails" });
   });
 
   test("reads the dotenv file, and the environment wins (AC-7)", () => {

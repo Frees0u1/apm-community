@@ -7,7 +7,7 @@ const servers: { stop(): void }[] = [];
 afterAll(() => servers.forEach((s) => s.stop()));
 
 function cfgFor(url: string) {
-  return { baseUrl: url, token: TOKEN, channel: "cfr2", folder: "pr-shots" };
+  return { baseUrl: url, token: TOKEN, channel: "cfr2", folder: "thumbnails" };
 }
 
 describe("uploadFile", () => {
@@ -21,13 +21,13 @@ describe("uploadFile", () => {
     expect(r.path).toBe("/upload");
     expect(r.authorization).toBe(`Bearer ${TOKEN}`);
     expect(r.query.get("uploadChannel")).toBe("cfr2");
-    expect(r.query.get("uploadFolder")).toBe("pr-shots");
+    expect(r.query.get("uploadFolder")).toBe("thumbnails");
     expect(r.query.get("returnFormat")).toBe("full");
     expect(r.fieldNames).toEqual(["file"]);
     expect(r.fileCount).toBe(1);
     expect(r.fileName).toBe("a.webp");
     expect(r.fileSize).toBe(4);
-    expect(url).toBe(`${server.url}/file/pr-shots/a.webp`);
+    expect(url).toBe(`${server.url}/file/thumbnails/a.webp`);
   });
 
   test("uses publicUrl when the response has it (AC-6)", async () => {

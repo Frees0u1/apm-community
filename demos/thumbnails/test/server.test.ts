@@ -19,7 +19,7 @@ function startTestApp(fakeUrl: string, onError?: (message: string) => void) {
     baseUrl: fakeUrl,
     token: TOKEN,
     channel: "cfr2",
-    folder: "pr-shots",
+    folder: "thumbnails",
   };
   const server = startServer({ config, port: 0, onError });
   cleanups.push(() => void server.stop(true));
@@ -84,7 +84,7 @@ describe("server", () => {
       expect(r.path).toBe("/upload");
       expect(r.authorization).toBe(`Bearer ${TOKEN}`);
       expect(r.query.get("uploadChannel")).toBe("cfr2");
-      expect(r.query.get("uploadFolder")).toBe("pr-shots");
+      expect(r.query.get("uploadFolder")).toBe("thumbnails");
       expect(r.query.get("returnFormat")).toBe("full");
     }
 
