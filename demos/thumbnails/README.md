@@ -11,6 +11,20 @@ EXIF orientation is applied first. No output file has metadata. Only the first f
 
 Stack: TypeScript on [Bun](https://bun.sh), [sharp](https://sharp.pixelplumbing.com).
 
+## Browser check
+
+Install Bun and uv. Run these commands from the repository root.
+
+```sh
+bun install --cwd demos/thumbnails --frozen-lockfile
+uv sync --all-packages
+uv run playwright install chromium
+uv run thumbnails-e2e
+```
+
+The check uses a local upload server. It saves 20 screenshots and a step summary in `demos/thumbnails/e2e-out/`.
+Use `--headed` to show Chromium. Use `--out DIR` to select a different output directory.
+
 The host must be a [CloudFlare-ImgBed](https://github.com/MarSeventh/CloudFlare-ImgBed) server. Each upload is `POST {IMGBED_BASE_URL}/upload?uploadChannel=…&uploadFolder=…&returnFormat=full` with a Bearer token and one multipart `file` field. The demo uses `publicUrl` from the response when it is there, and `src` when it is not.
 
 ## Set up
