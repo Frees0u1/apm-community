@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pr-shots</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #59636e;
+      --accent: #0969da;
+      --accent-soft: rgba(9, 105, 218, 0.08);
+      --danger-bg: #ffebe9;
+      --danger-border: #cf222e;
+      --danger-text: #82071e;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --surface: #161b22;
+        --border: #30363d;
+        --text: #e6edf3;
+        --muted: #8b949e;
+        --accent: #4493f8;
+        --accent-soft: rgba(68, 147, 248, 0.12);
+        --danger-bg: rgba(248, 81, 73, 0.14);
+        --danger-border: #f85149;
+        --danger-text: #ffaba8;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 2rem 1rem 3rem;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      line-height: 1.5;
+    }
+
+    main {
+      max-width: 860px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      margin: 0 0 0.25rem;
+      font-size: 1.6rem;
+    }
+
+    .subtitle {
+      margin: 0 0 1.5rem;
+      color: var(--muted);
+    }
+
+    .dropzone {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.65rem;
+      padding: 2.5rem 1.5rem;
+      background: var(--surface);
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 120ms ease, background-color 120ms ease;
+    }
+
+    .dropzone.is-dragover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .dropzone.is-busy {
+      opacity: 0.65;
+      cursor: progress;
+    }
+
+    .dropzone input[type="file"] {
+      display: none;
+    }
+
+    .hint {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    button {
+      font: inherit;
+      padding: 0.4rem 0.75rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled) {
+      border-color: var(--accent);
+    }
+
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .status {
+      min-height: 1.5rem;
+      margin: 1rem 0 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .alert {
+      margin: 1rem 0 0;
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      border: 1px solid var(--danger-border);
+      background: var(--danger-bg);
+      color: var(--danger-text);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .alert[hidden],
+    .results[hidden] {
+      display: none;
+    }
+
+    .results {
+      margin-top: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .card h2 {
+      margin: 0;
+      font-size: 1.05rem;
+    }
+
+    .markdown-box {
+      margin: 0;
+      padding: 0.75rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace;
+      font-size: 0.875rem;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    th,
+    td {
+      padding: 0.55rem 0.6rem;
+      border-top: 1px solid var(--border);
+      text-align: left;
+      vertical-align: middle;
+    }
+
+    thead th {
+      border-top: none;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    td.num {
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    td.url-cell {
+      max-width: 340px;
+      word-break: break-all;
+    }
+
+    a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>pr-shots</h1>
+    <p class="subtitle">Drop one PNG, JPEG, or WebP screenshot to generate WebP thumbnails, upload them, and get PR Markdown.</p>
+
+    <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Drop one image or press Enter to choose a file">
+      <strong>Drop one image here</strong>
+      <p class="hint">PNG, JPEG, or WebP. Only one image at a time.</p>
+      <button id="pick-btn" type="button">Choose file</button>
+      <input id="file-input" type="file" accept="image/png,image/jpeg,image/webp">
+    </div>
+
+    <p id="status" class="status" aria-live="polite"></p>
+    <div id="error" class="alert" role="alert" hidden></div>
+
+    <section id="results" class="results" hidden>
+      <div class="card">
+        <div class="card-header">
+          <h2>PR Markdown</h2>
+          <button id="copy-markdown" type="button">Copy Markdown</button>
+        </div>
+        <pre id="markdown-output" class="markdown-box"></pre>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Uploaded files</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>File</th>
+                <th>Width</th>
+                <th>Height</th>
+                <th>Bytes</th>
+                <th>URL</th>
+                <th>Copy</th>
+              </tr>
+            </thead>
+            <tbody id="files-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      const dropzone = document.getElementById("dropzone");
+      const pickBtn = document.getElementById("pick-btn");
+      const fileInput = document.getElementById("file-input");
+      const statusEl = document.getElementById("status");
+      const errorEl = document.getElementById("error");
+      const resultsEl = document.getElementById("results");
+      const markdownOutput = document.getElementById("markdown-output");
+      const copyMarkdownBtn = document.getElementById("copy-markdown");
+      const filesBody = document.getElementById("files-body");
+
+      let busy = false;
+      let latestMarkdown = "";
+
+      function setBusy(nextBusy, message) {
+        busy = nextBusy;
+        dropzone.classList.toggle("is-busy", nextBusy);
+        dropzone.setAttribute("aria-busy", String(nextBusy));
+        pickBtn.disabled = nextBusy;
+        fileInput.disabled = nextBusy;
+        statusEl.textContent = message || "";
+      }
+
+      function showError(message) {
+        errorEl.textContent = message;
+        errorEl.hidden = false;
+      }
+
+      function clearError() {
+        errorEl.textContent = "";
+        errorEl.hidden = true;
+      }
+
+      function isSafeHttpUrl(value) {
+        try {
+          const parsed = new URL(value);
+          return parsed.protocol === "http:" || parsed.protocol === "https:";
+        } catch {
+          return false;
+        }
+      }
+
+      async function copyText(text, button, defaultLabel) {
+        try {
+          await navigator.clipboard.writeText(text);
+          button.textContent = "Copied";
+          window.setTimeout(() => {
+            button.textContent = defaultLabel;
+          }, 1500);
+        } catch {
+          showError("Could not copy to the clipboard. Copy the text manually.");
+        }
+      }
+
+      function renderResults(data) {
+        latestMarkdown = typeof data.markdown === "string" ? data.markdown : "";
+        markdownOutput.textContent = latestMarkdown;
+
+        filesBody.replaceChildren();
+        const files = Array.isArray(data.files) ? data.files : [];
+        for (const item of files) {
+          const tr = document.createElement("tr");
+
+          const nameTd = document.createElement("td");
+          nameTd.textContent = String(item.name ?? "");
+          tr.appendChild(nameTd);
+
+          const widthTd = document.createElement("td");
+          widthTd.className = "num";
+          widthTd.textContent = String(item.width ?? "");
+          tr.appendChild(widthTd);
+
+          const heightTd = document.createElement("td");
+          heightTd.className = "num";
+          heightTd.textContent = String(item.height ?? "");
+          tr.appendChild(heightTd);
+
+          const bytesTd = document.createElement("td");
+          bytesTd.className = "num";
+          bytesTd.textContent = String(item.bytes ?? "");
+          tr.appendChild(bytesTd);
+
+          const urlTd = document.createElement("td");
+          urlTd.className = "url-cell";
+          const urlText = typeof item.url === "string" ? item.url : "";
+          if (isSafeHttpUrl(urlText)) {
+            const link = document.createElement("a");
+            link.href = urlText;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = urlText;
+            urlTd.appendChild(link);
+          } else {
+            urlTd.textContent = urlText;
+          }
+          tr.appendChild(urlTd);
+
+          const actionTd = document.createElement("td");
+          const copyBtn = document.createElement("button");
+          copyBtn.type = "button";
+          copyBtn.textContent = "Copy URL";
+          copyBtn.addEventListener("click", () => {
+            void copyText(urlText, copyBtn, "Copy URL");
+          });
+          actionTd.appendChild(copyBtn);
+          tr.appendChild(actionTd);
+
+          filesBody.appendChild(tr);
+        }
+
+        resultsEl.hidden = false;
+      }
+
+      async function handleFile(file) {
+        if (busy) return;
+        clearError();
+        setBusy(true, `Processing and uploading ${file.name || "image"}...`);
+
+        const form = new FormData();
+        form.append("file", file);
+
+        try {
+          const response = await fetch("/api/shots", {
+            method: "POST",
+            body: form,
+          });
+          const text = await response.text();
+          let payload = null;
+          try {
+            payload = JSON.parse(text);
+          } catch {
+            payload = null;
+          }
+
+          if (!response.ok) {
+            const msg = payload && typeof payload.error === "string"
+              ? payload.error
+              : `Request failed with HTTP ${response.status}.`;
+            showError(msg);
+            setBusy(false, "");
+            return;
+          }
+
+          renderResults(payload || {});
+          setBusy(false, "Upload complete.");
+        } catch {
+          showError("Could not reach the local pr-shots server.");
+          setBusy(false, "");
+        } finally {
+          fileInput.value = "";
+        }
+      }
+
+      function handleFileList(list) {
+        if (busy) return;
+        if (!list || list.length === 0) return;
+        if (list.length > 1) {
+          showError("Drop one image at a time.");
+          return;
+        }
+        void handleFile(list[0]);
+      }
+
+      copyMarkdownBtn.addEventListener("click", () => {
+        void copyText(latestMarkdown, copyMarkdownBtn, "Copy Markdown");
+      });
+
+      pickBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (!busy) fileInput.click();
+      });
+
+      dropzone.addEventListener("click", () => {
+        if (!busy) fileInput.click();
+      });
+
+      dropzone.addEventListener("keydown", (event) => {
+        if ((event.key === "Enter" || event.key === " ") && !busy) {
+          event.preventDefault();
+          fileInput.click();
+        }
+      });
+
+      fileInput.addEventListener("change", () => {
+        handleFileList(fileInput.files);
+      });
+
+      dropzone.addEventListener("dragover", (event) => {
+        event.preventDefault();
+        if (!busy) dropzone.classList.add("is-dragover");
+      });
+
+      dropzone.addEventListener("dragleave", () => {
+        dropzone.classList.remove("is-dragover");
+      });
+
+      dropzone.addEventListener("drop", (event) => {
+        event.preventDefault();
+        dropzone.classList.remove("is-dragover");
+        handleFileList(event.dataTransfer ? event.dataTransfer.files : null);
+      });
+    })();
+  </script>
+</body>
+</html>

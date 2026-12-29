@@ -6,6 +6,7 @@
   "description": "Make WebP thumbnails of a screenshot, upload them to an image host and print Markdown.",
   "scripts": {
     "cli": "bun run src/cli.ts",
+    "start": "bun run src/server.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },
