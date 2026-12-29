@@ -123,24 +123,30 @@ def servers():
 
 def check(page, gate, host, origin, capture):
     errors = []
-    invalid = False
+    invalid_request = None
+    expected_console = False
     api = origin + "/api/shots"
 
     def response(reply):
-        if reply.status >= 400 and not (
-            invalid and reply.url == api and reply.status == 415 and reply.request.method == "POST"
-        ):
+        nonlocal expected_console
+        if reply.status == 415 and reply.request == invalid_request:
+            expected_console = True
+        elif reply.status >= 400:
             errors.append(f"{reply.status} {reply.url}")
 
     def console(message):
+        nonlocal expected_console
         if message.type == "error":
             expected = (
-                invalid
+                expected_console
                 and message.location["url"] == api
-                and message.text.startswith("Failed to load resource:")
-                and "415" in message.text
+                and message.text.startswith(
+                    "Failed to load resource: the server responded with a status of 415"
+                )
             )
-            if not expected:
+            if expected:
+                expected_console = False
+            else:
                 errors.append(message.text)
 
     page.on("console", console)
@@ -214,14 +220,20 @@ def check(page, gate, host, origin, capture):
         expect(button).to_have_text("Copied")
         if page.evaluate("navigator.clipboard.readText()") != value:
             raise ValueError("Clipboard mismatch")
-    invalid = True
-    with page.expect_response(lambda r: r.url == api and r.request.method == "POST") as bad:
+    with page.expect_request(
+        lambda req: (
+            req.url == api
+            and req.method == "POST"
+            and b'filename="bad.txt"' in (req.post_data_buffer or b"")
+        )
+    ) as bad:
         page.locator("#file-input").set_input_files(
             {"name": "bad.txt", "mimeType": "text/plain", "buffer": b"bad"}
         )
-    if bad.value.status != 415:
-        raise ValueError("Expected HTTP 415")
+    invalid_request = bad.value
     expect(page.locator("#error")).to_be_visible()
+    if invalid_request.response().status != 415:
+        raise ValueError("Expected HTTP 415")
     capture("error", errors)
 
 
