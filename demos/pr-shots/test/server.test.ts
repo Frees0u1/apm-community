@@ -201,23 +201,44 @@ describe("server", () => {
     }
   });
 
-  test("POST /api/shots rejects cross-origin Origin headers with 403 and zero uploads (AC-6)", async () => {
+  test("POST /api/shots accepts the localhost loopback hostname origin on the bound port (AC-6)", async () => {
     const fake = startFakeServer();
     cleanups.push(() => fake.stop());
     const server = startTestApp(fake.url);
 
     const png = await makePng(200, 200, false);
     const form = new FormData();
-    form.append("file", new File([new Uint8Array(png)], "x.png", { type: "image/png" }));
+    form.append("file", new File([new Uint8Array(png)], "local.png", { type: "image/png" }));
 
     const res = await fetch(`http://${LOOPBACK_HOST}:${server.port}/api/shots`, {
       method: "POST",
-      headers: { Origin: "https://evil.example" },
+      headers: { Origin: `http://localhost:${server.port}` },
       body: form,
     });
-    expect(res.status).toBe(403);
-    const body = (await res.json()) as { error: string };
-    expect(body.error.length).toBeGreaterThan(0);
+    expect(res.status).toBe(200);
+    expect(fake.requests).toHaveLength(1);
+  });
+
+  test("POST /api/shots rejects cross-origin Origin headers with 403 and zero uploads (AC-6)", async () => {
+    const fake = startFakeServer();
+    cleanups.push(() => fake.stop());
+    const server = startTestApp(fake.url);
+
+    const port = server.port!;
+    for (const badOrigin of ["https://evil.example", `http://localhost:${port + 1}`]) {
+      const png = await makePng(200, 200, false);
+      const form = new FormData();
+      form.append("file", new File([new Uint8Array(png)], "x.png", { type: "image/png" }));
+
+      const res = await fetch(`http://${LOOPBACK_HOST}:${server.port}/api/shots`, {
+        method: "POST",
+        headers: { Origin: badOrigin },
+        body: form,
+      });
+      expect(res.status).toBe(403);
+      const body = (await res.json()) as { error: string };
+      expect(body.error.length).toBeGreaterThan(0);
+    }
     expect(fake.requests).toHaveLength(0);
   });
 

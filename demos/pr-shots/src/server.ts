@@ -68,8 +68,11 @@ export function startServer(options: StartServerOptions) {
         }
 
         const origin = req.headers.get("origin");
-        const allowedOrigin = `http://${LOOPBACK_HOST}:${server.port}`;
-        if (origin !== null && origin !== allowedOrigin) {
+        const allowedOrigins = new Set([
+          `http://${LOOPBACK_HOST}:${server.port}`,
+          `http://localhost:${server.port}`,
+        ]);
+        if (origin !== null && !allowedOrigins.has(origin)) {
           return jsonError(403, "Cross-origin requests are not allowed.");
         }
 
