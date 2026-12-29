@@ -53,8 +53,8 @@ export async function run(
 }
 
 if (import.meta.main) {
-  // PR_SHOTS_DOTENV points at another dotenv file. The tests use it so a real .env never reaches them.
-  const result = await run(process.argv.slice(2), process.env, process.env.PR_SHOTS_DOTENV || DEFAULT_DOTENV);
+  // THUMBNAILS_DOTENV points at another dotenv file. The tests use it so a real .env never reaches them.
+  const result = await run(process.argv.slice(2), process.env, process.env.THUMBNAILS_DOTENV || DEFAULT_DOTENV);
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr);
   process.exit(result.code);

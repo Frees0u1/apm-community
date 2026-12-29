@@ -135,9 +135,9 @@ export function startServer(options: StartServerOptions) {
 
 if (import.meta.main) {
   try {
-    const config = loadConfig(process.env, process.env.PR_SHOTS_DOTENV || DEFAULT_DOTENV);
+    const config = loadConfig(process.env, process.env.THUMBNAILS_DOTENV || DEFAULT_DOTENV);
     const server = startServer({ config });
-    console.log(`pr-shots listening on http://${LOOPBACK_HOST}:${server.port}`);
+    console.log(`thumbnails listening on http://${LOOPBACK_HOST}:${server.port}`);
   } catch (error) {
     process.stderr.write(`Error: ${errorMessage(error)}\n`);
     process.exit(1);

@@ -52,6 +52,6 @@ export function loadConfig(env: Env, dotenvPath: string = DEFAULT_DOTENV): Confi
     baseUrl: need("IMGBED_BASE_URL").replace(/\/+$/, ""),
     token: need("IMGBED_API_TOKEN"),
     channel: get("IMGBED_CHANNEL") ?? "cfr2",
-    folder: get("IMGBED_UPLOAD_FOLDER") ?? "pr-shots",
+    folder: get("IMGBED_UPLOAD_FOLDER") ?? "thumbnails",
   };
 }

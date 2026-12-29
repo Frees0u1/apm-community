@@ -35,9 +35,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - run: bun install --cwd demos/pr-shots --frozen-lockfile
-      - run: bun run --cwd demos/pr-shots typecheck
-      - run: bun run --cwd demos/pr-shots test
+      - run: bun install --cwd demos/thumbnails --frozen-lockfile
+      - run: bun run --cwd demos/thumbnails typecheck
+      - run: bun run --cwd demos/thumbnails test
 
   e2e:
     runs-on: ubuntu-latest

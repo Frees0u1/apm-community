@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>pr-shots</title>
+  <title>thumbnails</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -225,8 +225,8 @@
 </head>
 <body>
   <main>
-    <h1>pr-shots</h1>
-    <p class="subtitle">Drop one PNG, JPEG, or WebP screenshot to generate WebP thumbnails, upload them, and get PR Markdown.</p>
+    <h1>thumbnails</h1>
+    <p class="subtitle">Drop one PNG, JPEG, or WebP image to generate WebP thumbnails, upload them, and get Markdown.</p>
 
     <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Drop one image or press Enter to choose a file">
       <strong>Drop one image here</strong>
@@ -241,7 +241,7 @@
     <section id="results" class="results" hidden>
       <div class="card">
         <div class="card-header">
-          <h2>PR Markdown</h2>
+          <h2>Markdown</h2>
           <button id="copy-markdown" type="button">Copy Markdown</button>
         </div>
         <pre id="markdown-output" class="markdown-box"></pre>
@@ -417,7 +417,7 @@
           renderResults(payload || {});
           setBusy(false, "Upload complete.");
         } catch {
-          showError("Could not reach the local pr-shots server.");
+          showError("Could not reach the local thumbnails server.");
           setBusy(false, "");
         } finally {
           fileInput.value = "";

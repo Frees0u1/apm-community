@@ -42,7 +42,7 @@ export function startFakeServer(respond?: Responder): FakeServer {
       requests.push(recorded);
       const index = requests.length - 1;
       if (respond) return respond(index, recorded);
-      return Response.json([{ src: `/file/pr-shots/${recorded.fileName}` }]);
+      return Response.json([{ src: `/file/thumbnails/${recorded.fileName}` }]);
     },
   });
   return { url: `http://127.0.0.1:${server.port}`, requests, stop: () => void server.stop(true) };
