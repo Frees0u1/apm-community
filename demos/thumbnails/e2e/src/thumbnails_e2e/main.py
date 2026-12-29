@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-DEMO = Path("demos/thumbnails").resolve()
+DEMO = Path(__file__).resolve().parents[3]
 STATES = ("empty", "drag-over", "busy", "result", "error")
 VIEWS = [(width, mode) for width in (1280, 390) for mode in ("light", "dark")]
 
@@ -127,6 +127,16 @@ def check(page, gate, host, origin, capture):
     expected_console = False
     api = origin + "/api/shots"
 
+    def record_invalid_request(req):
+        nonlocal invalid_request
+        if (
+            invalid_request is None
+            and req.url == api
+            and req.method == "POST"
+            and b'filename="bad.txt"' in (req.post_data_buffer or b"")
+        ):
+            invalid_request = req
+
     def response(reply):
         nonlocal expected_console
         if reply.status == 415 and reply.request == invalid_request:
@@ -220,19 +230,12 @@ def check(page, gate, host, origin, capture):
         expect(button).to_have_text("Copied")
         if page.evaluate("navigator.clipboard.readText()") != value:
             raise ValueError("Clipboard mismatch")
-    with page.expect_request(
-        lambda req: (
-            req.url == api
-            and req.method == "POST"
-            and b'filename="bad.txt"' in (req.post_data_buffer or b"")
-        )
-    ) as bad:
-        page.locator("#file-input").set_input_files(
-            {"name": "bad.txt", "mimeType": "text/plain", "buffer": b"bad"}
-        )
-    invalid_request = bad.value
+    page.on("request", record_invalid_request)
+    page.locator("#file-input").set_input_files(
+        {"name": "bad.txt", "mimeType": "text/plain", "buffer": b"bad"}
+    )
     expect(page.locator("#error")).to_be_visible()
-    if invalid_request.response().status != 415:
+    if invalid_request is None or invalid_request.response().status != 415:
         raise ValueError("Expected HTTP 415")
     capture("error", errors)
 
