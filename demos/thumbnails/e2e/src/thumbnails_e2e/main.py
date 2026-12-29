@@ -299,6 +299,9 @@ def main():
                     "document.documentElement.scrollWidth > document.documentElement.clientWidth"
                 ):
                     raise ValueError("Horizontal overflow")
+                page.evaluate("""() => Promise.all(document.getAnimations()
+                    .filter(a => a.effect.getComputedTiming().iterations !== Infinity)
+                    .map(a => a.finished.catch(() => null)))""")
                 page.screenshot(path=args.out / f"{width}-{mode}-{state}.png", full_page=True)
                 if errors:
                     raise ValueError(errors)
