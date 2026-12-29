@@ -88,6 +88,14 @@ verification:
       - "demos/voiceover-studio/e2e/**"
     artifact: The step summary (e2e-out/summary.md) and the screenshots (e2e-out/*.png) of the run, hosted with apm-flow pr-assets push
     command: uv run voiceover-e2e
+  - name: thumbnails-e2e
+    paths:
+      - demos/thumbnails/public/**
+      - demos/thumbnails/src/server.ts
+      - demos/thumbnails/e2e/**
+    artifact: The step summary (e2e-out/summary.md) and the screenshots
+      (e2e-out/*.png) of the run, hosted with apm-flow pr-assets push
+    command: uv run thumbnails-e2e
 
 # Design skills recommended for Design work: one primary that leads, and up to two secondary ones for a second
 # opinion or one aspect (motion, a platform). Recommendations, not requirements: the design agent uses those that are

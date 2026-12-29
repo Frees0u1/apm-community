@@ -83,6 +83,20 @@ bun run --cwd demos/thumbnails test
 
 The tests use a fake upload server on a local port. No test calls a real image host. The tests do not read your `.env`.
 
+### Browser check
+
+Install Bun and uv. Run these commands from the repository root.
+
+```sh
+bun install --cwd demos/thumbnails --frozen-lockfile
+uv sync --all-packages
+uv run playwright install chromium
+uv run thumbnails-e2e
+```
+
+The check uses a local upload server. It saves 20 screenshots and a step summary in `demos/thumbnails/e2e-out/`.
+Use `--headed` to show Chromium. Use `--out DIR` to select a different output directory.
+
 ## Files
 
 | File | Job |

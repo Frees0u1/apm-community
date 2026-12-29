@@ -1,0 +1,1 @@
+"""Browser checks for thumbnails."""
