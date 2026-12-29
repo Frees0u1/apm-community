@@ -83,7 +83,7 @@ verification:
 # Design skills recommended for Design work: one primary that leads, and up to two secondary ones for a second
 # opinion or one aspect (motion, a platform). Recommendations, not requirements: the design agent uses those that are
 # installed for every participating provider; apm-flow doctor fails if a configured design skill is missing. The kit
-# recommends oil-ui. Each developer may choose their own in the local APM profile.
+# recommends oil-ui. The repository sets these skills. Change them by a PR to this file.
 designSkills:
   primary: oil-ui
   secondary: []
@@ -93,7 +93,7 @@ designSkills:
 # the skill for that text's language (en-US falls back to en). Every configured writing skill must be installed for
 # every participating provider; apm-flow doctor fails if one is missing. For English the kit recommends asd-ste100
 # (Simplified Technical English); install it as a user or repository skill for your provider, or choose your own.
-# Each developer may change or clear a language in their local profile (docSkills: {en: ""} turns English off).
+# The repository sets these skills. Change or clear a language by a PR to this file (docSkills: {en: ""} turns English off).
 docSkills:
   en: asd-ste100
 
@@ -109,11 +109,6 @@ dispatch:
   # (workflow/spec/states.md, section 1.1).
   backlog:
     exclude: []        # label names kept out of the pick, e.g. [Area:Design]
-
-# `apm-flow stats`: prices (USD per million tokens) for models its built-in Claude API list lacks, e.g. Codex or Gemini
-# models (a prefix such as gemini-4-neon covers gemini-4-neon-high).
-# stats:
-#   prices: { gpt-6.1-sol: { input: 1.25, output: 10, cacheRead: 0.125 } }
 
 # Round two of apm-polish-pr: independent reviewers in parallel, planned by `apm-flow review plan`.
 # domains: [{name, paths: [globs], focus}] replaces the built-in frontend/backend/docs split.
@@ -138,35 +133,8 @@ review:
 #   apm-flow permissions init codex --example
 # Review the file each command prints. It lives outside the checkout.
 #
-# Overrides for the built-in provider adapters (agy, claude, codex). Placeholders: {prompt} {model} {cwd}.
-# An argument whose placeholder expands to an empty value is dropped.
-#
-# `command` lines below are an opt-in, at your own risk: headless agents act on issue and PR text, which anyone who
-# can comment can influence, and these flags turn off every permission check (claude) or the sandbox (codex). Use
-# them only on a machine and repository you trust, never with secrets the agent can reach. Without them, allow the
-# tools headless runs need in each provider's own settings (docs/headless-permissions.md).
-# Model tiers (suggested): name a few models once, then say per label (implementers) and per role (verifier,
-# reviewer, planner, setup) how much model a job needs; any value may also be a model id. `apm-flow model <issue|role>`
-# prints the model an agent starts with; an implementer revising a PR uses the issue's model. Built in for claude: these tiers, models {S: standard, M: [standard, deep], L: deep, Design: deep,
-# default: M}, efforts {M: medium, ...}, roles {verifier: standard}. Size picks the implementer model
-# list, efforts the depth: unsized work runs as M (default: M names that entry), and doctor warns when models.default
-# is deeper than M. Tiers are usually a personal choice: copy what you want into your local profile.
-providers: {}
-#  claude:
-#    tiers: {light: haiku, standard: sonnet, deep: opus}
-#    models: {S: standard, M: standard, Explore: standard, Design: deep, default: M}
-#    roles: {verifier: standard, reviewer: standard, planner: deep, setup: light}
-#    efforts: {light: low, standard: medium, deep: high, M: medium, default: medium}
-#    review: {skill: code-review, command: [claude, -p, "--model={model}", "--effort={effort}", "Review {base}...{head}, files {files}, focus {focus}"]}
-#    command: [claude, -p, "{prompt}", "--model={model}", "--effort={effort}", --dangerously-skip-permissions]
-#  agy:
-#    tiers: {light: gemini-4-carbon-low, standard: gemini-4-neon-medium, deep: gemini-4-neon-high}
-#    models: {S: [standard], M: [standard, deep], L: [gemini-4-neon-xhigh, deep], Explore: standard, Design: deep, default: M}
-#    roles: {verifier: standard, reviewer: standard, planner: deep, setup: light}
-#  codex:            # list a provider here to make it a reviewer too; tiers name the model ids your account offers
-#    tiers: {standard: <a model id>, deep: <a larger model id>}   # replace both with real model ids
-#    models: {S: standard, M: deep, default: M}
-#    command: [codex, exec, --dangerously-bypass-approvals-and-sandbox, -C, "{cwd}", "--model={model}", "{prompt}"]
+# The keys `providers` (adapter overrides, model tiers) and `stats` (prices) have their home in settings.yml or in a
+# machine profile, not in this file. Set them with `apm-flow settings set` or `apm-flow profile set`.
 
 labels:
   - {name: Backlog, group: state, color: "cfd3d7", description: "OK to schedule; maintainer- or agent-filed"}
