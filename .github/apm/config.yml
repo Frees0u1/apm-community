@@ -67,6 +67,15 @@ checks:
   voiceover-test:
     command: "go -C demos/voiceover-studio test ./..."
     paths: ["demos/voiceover-studio/**"]
+  pr-shots-install:
+    command: "bun install --cwd demos/pr-shots --frozen-lockfile"
+    paths: ["demos/pr-shots/**"]
+  pr-shots-typecheck:
+    command: "bun run --cwd demos/pr-shots typecheck"
+    paths: ["demos/pr-shots/**"]
+  pr-shots-test:
+    command: "bun run --cwd demos/pr-shots test"
+    paths: ["demos/pr-shots/**"]
 
 # What a change under some paths must show in its PR body (a `Verification: <name>` section). The command builds
 # and starts voiceover-studio, drives Chromium (Python Playwright) through the main flow, and writes the step
@@ -122,6 +131,9 @@ review:
     - name: voiceover-studio
       paths: ["demos/voiceover-studio/**"]
       focus: Go correctness, config precedence, embed paths, provider interfaces, no secrets or hosts in defaults
+    - name: pr-shots
+      paths: ["demos/pr-shots/**"]
+      focus: token never in error text or output, .env handling and Bun autoload in tests, correctness of the lossless pixel and EXIF tests, no secrets or hosts in defaults
     - name: repo
       paths: [".github/**", "pyproject.toml", "uv.lock", "*.md", "demos/README.md"]
       focus: config that parses, commands and links in the docs that work, every glob matches a tracked file

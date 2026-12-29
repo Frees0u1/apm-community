@@ -12,12 +12,13 @@ Projects built with [APM](https://github.com/Frees0u1/apm), the program manager 
 |---|---|---|
 | [APM homepage](demos/apm-homepage) | Python, Jinja2, static HTML/CSS | The APM website in keynote style: one huge number and one line per slide, bilingual, from one content file |
 | [Voiceover Studio](demos/voiceover-studio) | Go, net/http, htmx | A local voiceover tool in one binary (skeleton: server, config, provider stubs) |
+| [pr-shots](demos/pr-shots) | TypeScript, Bun, sharp | A CLI that turns a screenshot into WebP thumbnails, uploads them to an image host and prints Markdown for a PR |
 
 More demos follow. Each demo is one folder under [`demos/`](demos) with its own README.
 
 ## Run a demo
 
-You need [uv](https://docs.astral.sh/uv/) for the Python demos.
+You need [uv](https://docs.astral.sh/uv/) for the Python demos. The pr-shots demo needs [Bun](https://bun.sh).
 
 ```sh
 uv sync --all-packages
