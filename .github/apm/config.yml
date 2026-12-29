@@ -1,22 +1,13 @@
-# APM workflow configuration shared by this repository: commit this file. Each developer layers their own choices
-# over it in .github/apm.yml, which is git-ignored (apm-flow init writes it). Reference: workflow/spec/config.md.
+# APM workflow configuration shared by this repository: commit this file. It holds only the keys whose home is the
+# repository. Each developer keeps machine keys in settings.yml and in a machine profile (apm-flow migrate moves
+# them). Reference: workflow/spec/config.md.
 
 # Only these GitHub logins give signals (approve, reject, feedback, unblock replies).
 # The first one is requested as reviewer on agent PRs and assigned to agent issues.
 maintainers: [Frees0u1]
 
-# human: agents write through the maintainer's own gh login (comments are told apart by markers and prefixes).
-# app: agents write as a GitHub App; see docs/bot-identity.md.
-identity: human
-# With identity: app, the App's slug (github.com/apps/<slug>); only <slug>[bot] is trusted besides maintainers.
-# appSlug: my-agent-app
-
 # Agents start every title, body and comment with [<agent>], e.g. [claude].
 agentPrefix: true
-
-# The supervisor writes its reports to the maintainer in this language (a BCP 47 tag such as en, zh-CN).
-report:
-  language: en
 
 # On a PR a maintainer opened (GitHub forbids self-approval), this exact comment after the newest commit approves it.
 approveCommand: /approve
@@ -92,7 +83,7 @@ verification:
 # Design skills recommended for Design work: one primary that leads, and up to two secondary ones for a second
 # opinion or one aspect (motion, a platform). Recommendations, not requirements: the design agent uses those that are
 # installed for every participating provider; apm-flow doctor fails if a configured design skill is missing. The kit
-# recommends oil-ui. Each developer may choose their own in .github/apm.yml.
+# recommends oil-ui. Each developer may choose their own in the local APM profile.
 designSkills:
   primary: oil-ui
   secondary: []
@@ -114,37 +105,10 @@ selfReview:
   enabled: true
 
 dispatch:
-  provider: claude
-  # Participating providers (ordered fallback list; [] means only dispatch.provider).
-  providers: []
-  # Optional per-role provider routing (single name or ordered quota-wall fallback list):
-  # roles: { planner: [claude, agy], implementer: [agy, claude], reviewer: [claude] }
-  roles: {}
-  # Permission mode for headless runs: accept-edits (default), auto, plan.
-  permissionMode: accept-edits
-  # Running agents allowed per role; implementer also bounds dispatch.backlog.maxPerRun.
-  capacity:
-    implementer: 5
   # Backlog issues `apm-flow pool` may offer when Ready is empty
   # (workflow/spec/states.md, section 1.1).
   backlog:
-    enabled: true
-    quotaPercent: 70   # only while every quota window is below this; keep it under quota.pausePercent
-    maxPerRun: null    # null: up to dispatch.capacity.implementer
     exclude: []        # label names kept out of the pick, e.g. [Area:Design]
-
-# Jobs `apm-flow schedule install` sets up (launchd on macOS, systemd user timers on Linux): report, audit.
-# Workers need no schedule: the engine in the APM board ticks every repository.
-schedule:
-  jobs: []
-  intervalMinutes: 10
-
-quota:
-  enabled: false
-  pausePercent: 90
-  # startWorkPercent: 75  # Optional earlier stop for starting new implementation work.
-  # Optional per-provider quota overrides (may also be edited directly with `apm-flow quota set`):
-  # providers: { claude: { pausePercent: 85 }, agy: { pausePercent: 90 } }
 
 # `apm-flow stats`: prices (USD per million tokens) for models its built-in Claude API list lacks, e.g. Codex or Gemini
 # models (a prefix such as gemini-4-neon covers gemini-4-neon-high).
@@ -152,13 +116,10 @@ quota:
 #   prices: { gpt-6.1-sol: { input: 1.25, output: 10, cacheRead: 0.125 } }
 
 # Round two of apm-polish-pr: independent reviewers in parallel, planned by `apm-flow review plan`.
-# providers: who reviews, round-robin in this order ([] = dispatch.provider, then every provider configured below).
 # domains: [{name, paths: [globs], focus}] replaces the built-in frontend/backend/docs split.
 # criticalPaths: globs whose change needs at least one reviewer: a planner's plan that likely touches one of them
-# names one or more (maxReviewers at most).
+# names one or more (the machine profile sets the maximum).
 review:
-  providers: []
-  maxReviewers: 2
   domains:
     - name: apm-homepage
       paths: ["demos/apm-homepage/**"]
@@ -170,12 +131,6 @@ review:
       paths: [".github/**", "pyproject.toml", "uv.lock", "*.md", "demos/README.md"]
       focus: config that parses, commands and links in the docs that work, every glob matches a tracked file
   criticalPaths: [".github/**", "pyproject.toml", "uv.lock", "AGENTS.md"]
-
-# Loopback ports that the implementer may reach with curl (kit rule loopback-curl). The command must start with
-# `curl -q` or `curl --disable`. 8080 is the voiceover-studio server (demos/voiceover-studio/compose.yaml).
-permissions:
-  loopbackPorts:
-    - 8080
 
 # Per-clone worker permission examples (optional). Choose the providers you run:
 #   apm-flow permissions init agy --example
@@ -212,12 +167,6 @@ providers: {}
 #    tiers: {standard: <a model id>, deep: <a larger model id>}   # replace both with real model ids
 #    models: {S: standard, M: deep, default: M}
 #    command: [codex, exec, --dangerously-bypass-approvals-and-sandbox, -C, "{cwd}", "--model={model}", "{prompt}"]
-
-# Desktop notifications from the report job. Placeholders: {title} {message}.
-notify: []
-#  Pass title and message as arguments, never inside a script string: quotes in the text would break the command or run code.
-#  macOS: [osascript, -e, "on run argv", -e, "display notification (item -1 of argv) with title (item 1 of argv)", -e, "end run", "{title}", "{message}"]
-#  Linux: [notify-send, "{title}", "{message}"]
 
 labels:
   - {name: Backlog, group: state, color: "cfd3d7", description: "OK to schedule; maintainer- or agent-filed"}
