@@ -12,7 +12,7 @@
 |---|---|---|
 | [APM 官网首页](demos/apm-homepage) | Python、Jinja2、静态 HTML/CSS | keynote 风格的 APM 官网：每屏一个巨字一句话，中英双语，由一份内容文件生成 |
 | [Voiceover Studio](demos/voiceover-studio) | Go、net/http、htmx | 单个二进制的本地配音工具（当前为骨架：服务、配置、provider 桩） |
-| [pr-shots](demos/pr-shots) | TypeScript、Bun、sharp | 命令行工具：把截图转成 WebP 缩略图，上传到图床，输出可贴进 PR 的 Markdown |
+| [pr-shots](demos/pr-shots) | TypeScript、Bun、sharp | 命令行工具与本地拖拽网页：把截图转成 WebP 缩略图，上传到图床，输出可贴进 PR 的 Markdown |
 
 更多 demo 陆续加入。每个 demo 是 [`demos/`](demos) 下的一个目录，自带 README。
 

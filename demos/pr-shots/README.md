@@ -1,6 +1,6 @@
 # pr-shots
 
-Make WebP thumbnails of a screenshot, upload them to an image host and print a Markdown snippet for a PR.
+Make WebP thumbnails of a screenshot, upload them to an image host and get a Markdown snippet for a PR. Use the CLI or the local drag-and-drop web page.
 
 The demo takes one PNG, JPEG or WebP image. It makes:
 
@@ -52,6 +52,20 @@ Run these commands from the repository root. A relative image path starts at you
 
 An input of another type, a missing variable or an upload error prints a message on stderr and gives a non-zero exit code. No message contains the token.
 
+## Use the web page
+
+Start the local server:
+
+```sh
+bun run --cwd demos/pr-shots start
+```
+
+Open `http://127.0.0.1:8790` in a browser. The server binds only to the IPv4 loopback interface (`127.0.0.1`) on port `8790`.
+
+Drop one PNG, JPEG or WebP image on the page, or choose a file. The page uploads the thumbnails and the lossless WebP, shows each file's URL, width, height and byte size, and shows the PR Markdown snippet. Use the copy buttons to copy any URL or the Markdown.
+
+An invalid file type or an upload error shows a message on the page. No response or server log contains the token.
+
 ## Run the tests and the checks
 
 ```sh
@@ -71,3 +85,5 @@ The tests use a fake upload server on a local port. No test calls a real image h
 | `src/upload.ts` | Uploads one file |
 | `src/markdown.ts` | Makes the Markdown snippet |
 | `src/cli.ts` | The command line |
+| `src/server.ts` | Local loopback HTTP server (`GET /`, `POST /api/shots`) |
+| `public/index.html` | Drag-and-drop web page |
