@@ -46,7 +46,32 @@ export async function uploadFile(
   if (!value) {
     throw new Error(`Upload of ${name} failed: the response has no publicUrl or src: ${redact(text, cfg.token)}`);
   }
-  return resolveUrl(cfg.baseUrl, value);
+  // The messages below are fixed on purpose: the response value can hold the token.
+  if (typeof value !== "string") {
+    throw new Error(`Upload of ${name} failed: the URL in the response is not a string.`);
+  }
+  let url: string;
+  try {
+    url = resolveUrl(cfg.baseUrl, value);
+  } catch {
+    throw new Error(`Upload of ${name} failed: the URL in the response is not valid.`);
+  }
+  if (holdsToken(value, cfg.token) || holdsToken(url, cfg.token)) {
+    throw new Error(`Upload of ${name} failed: the URL in the response holds the API token, so it is not used.`);
+  }
+  return url;
+}
+
+/** True when text has the token as is, URL-encoded or percent-decoded. */
+function holdsToken(text: string, token: string): boolean {
+  if (!token) return false;
+  let decoded = text;
+  try {
+    decoded = decodeURIComponent(text);
+  } catch {
+    // A text that does not decode is checked as is.
+  }
+  return [text, decoded].some((t) => t.includes(token) || t.includes(encodeURIComponent(token)));
 }
 
 function redact(text: string, token: string): string {

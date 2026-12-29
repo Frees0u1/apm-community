@@ -42,32 +42,29 @@ describe("processImage", () => {
     });
   }
 
-  test("no output has metadata, and EXIF orientation is applied first (AC-3)", async () => {
-    // 400x200 stored, orientation 6: the picture shows as 200x400.
-    const raw = await sharp({ create: { width: 400, height: 200, channels: 3, background: "#336699" } })
-      .jpeg()
-      .withMetadata({ orientation: 6, exif: { IFD0: { Copyright: "someone" } } })
-      .toBuffer();
-    expect((await sharp(raw).metadata()).orientation).toBe(6);
-    const out = await processImage(raw);
-    expect(out.lossless.width).toBe(200);
-    expect(out.lossless.height).toBe(400);
-    // The oriented width is 200, so no thumbnail applies.
-    expect(out.thumbnails).toEqual([]);
-    for (const o of [...out.thumbnails, out.lossless]) {
-      const meta = await sharp(o.buffer).metadata();
-      expect(meta.exif).toBeUndefined();
-      expect(meta.icc).toBeUndefined();
-      expect(meta.xmp).toBeUndefined();
-      expect(meta.orientation).toBeUndefined();
+  test("a lossless WebP input and a JPEG input keep every decoded RGBA byte (AC-2)", async () => {
+    const png = await makePng(97, 61, true);
+    const webpInput = await sharp(png).webp({ lossless: true, exact: true }).toBuffer();
+    const jpegInput = await sharp(png).flatten({ background: "#fff" }).jpeg({ quality: 70 }).toBuffer();
+    for (const input of [webpInput, jpegInput]) {
+      const out = await processImage(input);
+      const a = await rawRgba(input);
+      const b = await rawRgba(out.lossless.buffer);
+      expect(Buffer.compare(a.data, b.data)).toBe(0);
     }
   });
 
-  test("a landscape JPEG with orientation 6 swaps width and height for thumbnails (AC-3)", async () => {
-    const raw = await sharp({ create: { width: 1600, height: 800, channels: 3, background: "#aa5500" } })
+  test("no output has metadata, and EXIF orientation is applied first (AC-3)", async () => {
+    // 1600x800 stored with orientation 6: the picture shows as 800x1600.
+    const raw = await sharp({ create: { width: 1600, height: 800, channels: 3, background: "#336699" } })
       .jpeg()
-      .withMetadata({ orientation: 6 })
+      .withMetadata({ orientation: 6, icc: "srgb", exif: { IFD0: { Copyright: "someone" } } })
       .toBuffer();
+    const inMeta = await sharp(raw).metadata();
+    expect(inMeta.orientation).toBe(6);
+    expect(inMeta.exif).toBeDefined();
+    expect(inMeta.icc).toBeDefined();
+
     const out = await processImage(raw);
     expect(out.lossless.width).toBe(800);
     expect(out.lossless.height).toBe(1600);
@@ -75,6 +72,15 @@ describe("processImage", () => {
       [320, 640],
       [640, 1280],
     ]);
+    const all = [...out.thumbnails, out.lossless];
+    expect(all).toHaveLength(3);
+    for (const o of all) {
+      const meta = await sharp(o.buffer).metadata();
+      expect(meta.exif).toBeUndefined();
+      expect(meta.icc).toBeUndefined();
+      expect(meta.xmp).toBeUndefined();
+      expect(meta.orientation).toBeUndefined();
+    }
   });
 
   test("another input type gives an error that names the allowed types (AC-4)", async () => {

@@ -60,6 +60,37 @@ describe("uploadFile", () => {
     expect(message).not.toContain(TOKEN);
   });
 
+  test("a URL that holds the token is refused with a fixed message (AC-8)", async () => {
+    for (const bad of [
+      { publicUrl: `https://cdn.example.com/x.webp?t=${TOKEN}` },
+      { src: `/file/x.webp?access_token=${encodeURIComponent(TOKEN)}` },
+    ]) {
+      const server = startFakeServer(() => Response.json([bad]));
+      servers.push(server);
+      let message = "";
+      try {
+        await uploadFile(cfgFor(server.url), "x.webp", Buffer.from("d"));
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toContain("holds the API token");
+      expect(message).not.toContain(TOKEN);
+    }
+  });
+
+  test("a malformed URL that echoes the token gives a fixed message (AC-8)", async () => {
+    const server = startFakeServer(() => Response.json([{ src: `//host:${TOKEN}/x.webp` }]));
+    servers.push(server);
+    let message = "";
+    try {
+      await uploadFile(cfgFor(server.url), "m.webp", Buffer.from("d"));
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain("not valid");
+    expect(message).not.toContain(TOKEN);
+  });
+
   test("a response with no URL is an error (AC-6)", async () => {
     const server = startFakeServer(() => Response.json([{}]));
     servers.push(server);

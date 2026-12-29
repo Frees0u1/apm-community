@@ -37,7 +37,8 @@ export async function processImage(input: Buffer, baseName = "image"): Promise<P
   }
 
   // Auto-orient first. The size after orientation is the size that counts.
-  const oriented = await sharp(input).rotate().toBuffer({ resolveWithObject: true });
+  // The intermediate is PNG so a JPEG or WebP input is not encoded lossy a second time.
+  const oriented = await sharp(input).rotate().png().toBuffer({ resolveWithObject: true });
   const { width: fullWidth, height: fullHeight } = oriented.info;
 
   const thumbnails: Output[] = [];

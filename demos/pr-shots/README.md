@@ -39,14 +39,16 @@ The host must be a [CloudFlare-ImgBed](https://github.com/MarSeventh/CloudFlare-
 Print the Markdown snippet. It shows the largest thumbnail and links to the lossless file:
 
 ```sh
-bun run --cwd demos/pr-shots cli path/to/screenshot.png
+bun run demos/pr-shots/src/cli.ts path/to/screenshot.png
 ```
 
 Print the URL, width, height and byte size of each uploaded file as JSON:
 
 ```sh
-bun run --cwd demos/pr-shots cli path/to/screenshot.png --json
+bun run demos/pr-shots/src/cli.ts path/to/screenshot.png --json
 ```
+
+Run these commands from the repository root. A relative image path starts at your current folder. The demo reads `demos/pr-shots/.env` whatever the current folder is.
 
 An input of another type, a missing variable or an upload error prints a message on stderr and gives a non-zero exit code. No message contains the token.
 

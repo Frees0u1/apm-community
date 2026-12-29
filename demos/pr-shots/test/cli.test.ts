@@ -103,6 +103,20 @@ describe("cli", () => {
     expect(r.stderr).not.toContain(TOKEN);
   });
 
+  test("a successful response that echoes the token prints nothing with it, in both modes (AC-8)", async () => {
+    const server = startFakeServer((_i, r) =>
+      Response.json([{ publicUrl: `https://cdn.example.com/${r.fileName}?t=${TOKEN}` }]),
+    );
+    servers.push(server);
+    const image = await writeImage("leak.png", 1000, 500);
+    for (const args of [[image], [image, "--json"]]) {
+      const r = await runCli(args, { IMGBED_BASE_URL: server.url, IMGBED_API_TOKEN: TOKEN });
+      expect(r.code).not.toBe(0);
+      expect(r.stdout).toBe("");
+      expect(r.stderr).not.toContain(TOKEN);
+    }
+  });
+
   test("a missing token names the variable (AC-7)", async () => {
     const r = await runCli([await writeImage("g.png", 100, 100)], { IMGBED_BASE_URL: "http://127.0.0.1:1" });
     expect(r.code).not.toBe(0);
