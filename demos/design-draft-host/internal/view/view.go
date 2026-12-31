@@ -10,7 +10,6 @@ package view
 import (
 	"embed"
 	"encoding/json"
-	"errors"
 	"html/template"
 	"io"
 	"log/slog"
@@ -430,7 +429,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 func (s *server) render(w http.ResponseWriter, t *template.Template, data any) {
 	var sb strings.Builder
 	if err := t.Execute(&sb, data); err != nil {
-		s.log.Error("render failed", "error", errors.Unwrap(err))
+		s.log.Error("render failed", "error", err.Error())
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
