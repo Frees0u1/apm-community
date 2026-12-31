@@ -3,6 +3,7 @@
 //
 // Every route passes three checks, in this order: the Host header, the
 // cross-origin check of net/http, and (for a write) the X-DDH-Token header.
+// The one exception is /mcp, which skips the token check.
 package admin
 
 import (
@@ -48,12 +49,14 @@ type server struct {
 }
 
 // New returns the admin handler. port is the port of the admin listener. The
-// Host check accepts only a loopback name with this port.
-func New(st *store.Store, token, port string, logger *slog.Logger) http.Handler {
-	return newServer(st, token, port, logger, store.MaxStreamBytes+uploadOverhead)
+// Host check accepts only a loopback name with this port. A non-nil mcp is
+// served at /mcp, with the Host and cross-origin checks but with no token: an
+// agent has no token. Every other route keeps the token check.
+func New(st *store.Store, token, port string, logger *slog.Logger, mcp http.Handler) http.Handler {
+	return newServer(st, token, port, logger, store.MaxStreamBytes+uploadOverhead, mcp)
 }
 
-func newServer(st *store.Store, token, port string, logger *slog.Logger, maxUpload int64) http.Handler {
+func newServer(st *store.Store, token, port string, logger *slog.Logger, maxUpload int64, mcp http.Handler) http.Handler {
 	s := &server{st: st, token: token, port: port, log: logger, maxUpload: maxUpload}
 	html, err := webFS.ReadFile("web/index.html")
 	if err != nil {
@@ -73,8 +76,13 @@ func newServer(st *store.Store, token, port string, logger *slog.Logger, maxUplo
 	mux.HandleFunc("POST /api/drafts/{slug}/revisions", s.addRevision)
 	mux.HandleFunc("DELETE /api/drafts/{slug}/revisions/{n}", s.deleteRevision)
 
-	var h http.Handler = mux
-	h = s.requireToken(h)
+	var h http.Handler = s.requireToken(mux)
+	if mcp != nil {
+		top := http.NewServeMux()
+		top.Handle("/mcp", mcp)
+		top.Handle("/", h)
+		h = top
+	}
 	h = http.NewCrossOriginProtection().Handler(h)
 	h = s.checkHost(h)
 	return s.logRequests(h)
@@ -90,6 +98,10 @@ func (w *statusWriter) WriteHeader(code int) {
 	w.status = code
 	w.ResponseWriter.WriteHeader(code)
 }
+
+// Unwrap lets http.ResponseController reach the real writer, so a streamed
+// response (SSE) can flush through the request log.
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // logRequests logs the method, the path and the status. It never logs a
 // header, a query or a body, so the token cannot reach the log.

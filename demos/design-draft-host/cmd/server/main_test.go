@@ -144,6 +144,46 @@ func TestLoadConfigRefusesNonLoopback(t *testing.T) {
 	}
 }
 
+func TestLoadConfigRoots(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	list := a + string(os.PathListSeparator) + string(os.PathListSeparator) + b
+	c, err := loadConfig(env(map[string]string{"DDH_ROOTS": list}))
+	if err != nil || len(c.Roots) != 2 || c.Roots[0] != a || c.Roots[1] != b {
+		t.Fatalf("roots = %+v, %v", c.Roots, err)
+	}
+	c, err = loadConfig(env(nil))
+	if err != nil || len(c.Roots) != 0 {
+		t.Fatalf("default roots = %+v, %v", c.Roots, err)
+	}
+	_, err = loadConfig(env(map[string]string{"DDH_ROOTS": "relative/dir"}))
+	if err == nil || !strings.Contains(err.Error(), "DDH_ROOTS") {
+		t.Fatalf("relative root: err = %v", err)
+	}
+}
+
+// The default roots are the repository root and its .worktrees folder, found
+// by a walk up from the working folder.
+func TestDefaultRoots(t *testing.T) {
+	repo := t.TempDir()
+	if err := os.WriteFile(repo+"/.git", []byte("gitdir: elsewhere"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deep := repo + "/demos/design-draft-host"
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := defaultRoots(deep)
+	if len(got) != 2 || got[0] != repo || got[1] != repo+"/.worktrees" {
+		t.Fatalf("roots = %v", got)
+	}
+	// No .git entry on the way up: no root. Skip when the test folder has a
+	// repository above it.
+	plain := t.TempDir()
+	if got := defaultRoots(plain); got != nil {
+		t.Skipf("a repository holds the temp folder: %v", got)
+	}
+}
+
 // A refused address stops run before it opens the data folder or listens.
 func TestRunRefusesBeforeTouchingData(t *testing.T) {
 	dir := t.TempDir() + "/data"

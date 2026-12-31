@@ -47,8 +47,11 @@ Then open `http://127.0.0.1:8791/` in a browser. The page lists the drafts. Crea
 | `DDH_DATA_DIR` | `data` | The data folder |
 | `DDH_ADMIN_ADDR` | `127.0.0.1:8791` | The admin listener |
 | `DDH_VIEW_ADDR` | `127.0.0.1:8792` | The view listener |
+| `DDH_ROOTS` | the repository root and its `.worktrees` folder | The folders that `push_revision` may read. Separate them with the path list separator (`:` on macOS and Linux). Each folder must be an absolute path. |
 
 Both addresses must be `127.0.0.1` with a port. The server stops at start when an address has another host, a host name, IPv6 or no port.
+
+Without `DDH_ROOTS`, the server walks up from its working folder to the first folder that has a `.git` entry. That folder and its `.worktrees` folder are the roots. If the walk finds no such folder, the server has no root. It logs a warning at start and `push_revision` refuses every `path`. The data folder is never a source, also when it is inside a root.
 
 ## Admin API
 
@@ -76,13 +79,76 @@ The server maps errors to status codes: 400 for an invalid slug, status, archive
 
 ## Safety checks
 
-The admin listener runs three checks on every route:
+The admin listener runs three checks on every route. The path `/mcp` skips the third check (see "MCP endpoint"):
 
 1. The `Host` header must be `127.0.0.1` or `localhost` with the port of the listener. For port 80, the port may be absent, as browsers send it. Other values get 403. This stops DNS rebinding.
 2. `http.NewCrossOriginProtection` refuses a cross-origin write.
 3. Each write (`POST`, `PATCH`, `DELETE`) needs the header `X-DDH-Token`. The server compares it in constant time. A missing or wrong token gets 403.
 
 At first start, the server creates the token in `<data>/token` with mode 0600. Later starts read the file. The server refuses a token file that has a wider mode or that does not hold 64 lowercase hex characters. To make a new token, delete the file. The token is in the `<meta name="ddh-token">` tag of the admin page. No API response, no error response and no log line holds it.
+
+## MCP endpoint
+
+The admin listener also serves an MCP endpoint at `http://127.0.0.1:8791/mcp`. It uses the streamable HTTP transport of the official Go SDK. An agent in any worktree can manage drafts through it. The agent needs no token.
+
+The repository root has a `.mcp.json` file that registers the endpoint as the server `design-draft-host`.
+
+### Why `/mcp` needs no token
+
+A local process can already reach the loopback listener, so the token only guards against a browser. Three checks guard `/mcp` against a browser instead:
+
+1. The `Host` check of the admin listener. A `Host` that is not a loopback name with the port of the listener gets 403.
+2. `http.NewCrossOriginProtection`. A cross-site browser write gets 403.
+3. The DNS-rebinding protection of the SDK, which stays on.
+
+Only the path `/mcp` skips the token. Every other admin route keeps the token check. A long-lived GET stream can end at the idle timeout of the listener (2 minutes). The SDK client then connects again.
+
+### Tools
+
+A tool error is a tool result with `isError` set and a clear message. It is not a protocol error. An error that the server did not expect gets the fixed text `internal error`, and the server logs the detail.
+
+| Tool | Use | Hint |
+|---|---|---|
+| `list_drafts` | List the drafts. Filter by `pr`, `issue` or `status`. | read-only |
+| `get_draft` | Get one draft and its revisions. | read-only |
+| `create_draft` | Create a draft with `slug`, `title`, `pr` and `issue`. The default slug is `pr-<n>`. | additive |
+| `update_draft` | Change `title`, `pr`, `issue` or `status`. | additive |
+| `push_revision` | Add a revision from `path` or from inline `files`. Return the reference `<slug>/r<N>` and the local view URL. | additive |
+| `get_revision` | Get the metadata and the file list of one revision. | read-only |
+| `read_file` | Read one text file of a revision. The limit is 256 KiB, and `max_bytes` can lower it. A larger file gives a tool error. | read-only |
+| `delete_revision` | Delete one revision. It needs `confirm: true`. | destructive |
+| `delete_draft` | Delete a draft and all its revisions. It needs `confirm: true`. | destructive |
+
+`push_revision` takes exactly one source:
+
+- `path`: an absolute path of a folder, a `.zip`, a `.tar.gz` or `.tgz` archive, or one file. The path policy checks it first. A relative path, a path outside the roots, a link that leaves a root and the data folder are refused.
+- `files`: a list of entries. Each entry has a `name` and one of `text` (UTF-8) or `base64`.
+
+The tool also takes the optional values `note` and `commit`.
+
+### Use the tools as a design agent
+
+1. Build the prototype in `.apm/tmp/proto/` of your worktree.
+2. Call `create_draft` with the PR number if the draft does not exist yet.
+3. Call `push_revision` with the absolute path of `.apm/tmp/proto/`.
+4. Write `Prototype: design-draft-host <slug>/r<N>` in the PR body. Use the reference that the tool returned.
+5. Never write the view URL in the PR body or in a comment.
+
+### Allow list for workers
+
+Allow these seven tools for a worker:
+
+```
+mcp__design-draft-host__list_drafts
+mcp__design-draft-host__get_draft
+mcp__design-draft-host__create_draft
+mcp__design-draft-host__update_draft
+mcp__design-draft-host__push_revision
+mcp__design-draft-host__get_revision
+mcp__design-draft-host__read_file
+```
+
+Keep `delete_revision` and `delete_draft` off the allow list by default. Each one asks for approval at each call. Both tools also do nothing without `confirm: true`.
 
 ## View listener
 

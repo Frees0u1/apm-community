@@ -38,7 +38,7 @@ func newEnv(t *testing.T) *env {
 	if err := os.WriteFile(filepath.Join(st.Dir(), "token"), []byte(testToken), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return &env{t: t, st: st, view: New(st, quiet), admin: admin.New(st, testToken, "8791", quiet)}
+	return &env{t: t, st: st, view: New(st, quiet), admin: admin.New(st, testToken, "8791", quiet, nil)}
 }
 
 func zipOf(t *testing.T, files map[string]string) []byte {
