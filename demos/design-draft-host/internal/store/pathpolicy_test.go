@@ -18,6 +18,8 @@ func TestPathPolicy(t *testing.T) {
 		}
 	}
 	write(t, filepath.Join(repo, "ok.html"), "x")
+	outsideData := filepath.Join(repo, "docs")
+	write(t, filepath.Join(outsideData, "a.html"), "x")
 	write(t, filepath.Join(outside, "secret.html"), "x")
 	write(t, filepath.Join(data, "draft.json"), "{}")
 	write(t, filepath.Join(worktrees, "issue-1", "a.html"), "x")
@@ -32,7 +34,7 @@ func TestPathPolicy(t *testing.T) {
 
 	allowed := []string{
 		filepath.Join(repo, "ok.html"),
-		repo,
+		outsideData,
 		filepath.Join(worktrees, "issue-1", "a.html"),
 		filepath.Join(repo, "demos", "..", "ok.html"),
 	}
@@ -47,6 +49,8 @@ func TestPathPolicy(t *testing.T) {
 		"sibling prefix":      filepath.Join(sibling, "a.html"),
 		"parent of root":      base,
 		"data folder":         data,
+		"root holds data":     repo,
+		"folder holds data":   filepath.Join(repo, "demos", "ddh"),
 		"file in data folder": filepath.Join(data, "draft.json"),
 		"missing path":        filepath.Join(repo, "nope.html"),
 		"dot dot escape":      filepath.Join(repo, "..", "outside", "secret.html"),

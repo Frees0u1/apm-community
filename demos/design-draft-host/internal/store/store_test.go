@@ -253,6 +253,65 @@ func TestReopenReadsSameDrafts(t *testing.T) {
 	}
 }
 
+// A crash or a failed removal can leave a slug folder with no draft.json. The
+// store must still open, and it reports the folder.
+func TestOpenSkipsFolderWithoutDraftFile(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.CreateDraft("good", "G", 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(s.Dir(), "drafts", "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(s.Dir(), "drafts", "half", "r1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := Open(s.Dir(), Options{})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if got := s2.ListDrafts(); len(got) != 1 || got[0].Slug != "good" {
+		t.Errorf("drafts = %+v", got)
+	}
+	if got := s2.Skipped(); !reflect.DeepEqual(got, []string{"empty", "half"}) {
+		t.Errorf("skipped = %v", got)
+	}
+	// The slug of a skipped folder can be used again when the folder is empty.
+	if _, err := s2.CreateDraft("empty", "E", 0, 0); err != nil {
+		t.Errorf("CreateDraft on an empty leftover folder: %v", err)
+	}
+}
+
+// CreateDraft and DeleteDraft move whole folders, so no step leaves a slug
+// folder without draft.json, and no staging folder remains.
+func TestCreateAndDeleteDraftLeaveNoJunk(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.CreateDraft("a", "A", 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(s.Dir(), "drafts", "a", draftFile)); err != nil {
+		t.Errorf("draft.json missing right after create: %v", err)
+	}
+	if _, err := s.AddRevision("a", page("v"), RevisionMeta{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteDraft("a"); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"tmp", "drafts"} {
+		entries, err := os.ReadDir(filepath.Join(s.Dir(), dir))
+		if err != nil || len(entries) != 0 {
+			t.Errorf("%s holds %d entries after create and delete (%v)", dir, len(entries), err)
+		}
+	}
+	if err := s.DeleteDraft("a"); err == nil {
+		t.Error("deleted draft deleted again")
+	}
+	if _, err := Open(s.Dir(), Options{}); err != nil {
+		t.Errorf("reopen: %v", err)
+	}
+}
+
 func TestOpenRefusesMismatchedDraftFile(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "data")
 	s, err := Open(dir, Options{})

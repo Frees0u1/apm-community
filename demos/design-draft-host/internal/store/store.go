@@ -83,6 +83,8 @@ type Store struct {
 	mu     sync.Mutex
 	drafts map[string]*Draft
 	now    func() time.Time
+
+	skipped []string
 }
 
 // Open creates the folders of dataDir, empties its tmp folder and loads every
@@ -111,6 +113,12 @@ func Open(dataDir string, opts Options) (*Store, error) {
 			continue
 		}
 		d, err := s.loadDraft(e.Name())
+		if errors.Is(err, os.ErrNotExist) {
+			// A folder without draft.json is junk. Skip it, so one bad
+			// folder does not stop the store. Skipped lists it.
+			s.skipped = append(s.skipped, e.Name())
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -118,6 +126,10 @@ func Open(dataDir string, opts Options) (*Store, error) {
 	}
 	return s, nil
 }
+
+// Skipped returns the names of folders in drafts/ that had no draft.json when
+// the store opened.
+func (s *Store) Skipped() []string { return append([]string(nil), s.skipped...) }
 
 // Dir returns the data folder.
 func (s *Store) Dir() string { return s.dir }
@@ -163,11 +175,16 @@ func (s *Store) loadDraft(slug string) (*Draft, error) {
 
 // saveDraft writes draft.json in a temporary file and renames it into place.
 func (s *Store) saveDraft(d *Draft) error {
+	return s.writeDraftFile(s.draftDir(d.Slug), d)
+}
+
+// writeDraftFile writes draft.json into dir through a temporary file.
+func (s *Store) writeDraftFile(dir string, d *Draft) error {
 	raw, err := json.MarshalIndent(d, "", "  ")
 	if err != nil {
 		return err
 	}
-	final := filepath.Join(s.draftDir(d.Slug), draftFile)
+	final := filepath.Join(dir, draftFile)
 	f, err := os.CreateTemp(s.tmpDir(), "draft-*.json")
 	if err != nil {
 		return err
@@ -221,11 +238,21 @@ func (s *Store) CreateDraft(slug, title string, pr, issue int) (Draft, error) {
 		Slug: slug, Title: title, PR: pr, Issue: issue, Status: StatusActive,
 		CreatedAt: now, UpdatedAt: now, NextRevision: 1, Revisions: []Revision{},
 	}
-	if err := os.MkdirAll(s.draftDir(slug), 0o755); err != nil {
+	// Build the folder with draft.json in tmp, then rename it into place, so
+	// a crash never leaves a draft folder without draft.json.
+	stage, err := os.MkdirTemp(s.tmpDir(), "draft-")
+	if err != nil {
 		return Draft{}, err
 	}
-	if err := s.saveDraft(d); err != nil {
-		os.RemoveAll(s.draftDir(slug))
+	defer os.RemoveAll(stage)
+	if err := s.writeDraftFile(stage, d); err != nil {
+		return Draft{}, err
+	}
+	// Go does not rename a folder onto an existing one. Remove an empty
+	// leftover folder first. Remove fails on a folder that holds files, and
+	// then the rename below fails too, so the store never merges into it.
+	_ = os.Remove(s.draftDir(slug))
+	if err := os.Rename(stage, s.draftDir(slug)); err != nil {
 		return Draft{}, err
 	}
 	s.drafts[slug] = d
@@ -305,7 +332,14 @@ func (s *Store) DeleteDraft(slug string) error {
 	if _, ok := s.drafts[slug]; !ok {
 		return fmt.Errorf("%w: draft %q", ErrNotFound, slug)
 	}
-	if err := os.RemoveAll(s.draftDir(slug)); err != nil {
+	// Move the folder out of drafts/ first. A failed removal then leaves
+	// junk in tmp, which Open empties, and never a half-deleted draft.
+	trash, err := os.MkdirTemp(s.tmpDir(), "del-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(trash)
+	if err := os.Rename(s.draftDir(slug), filepath.Join(trash, slug)); err != nil {
 		return err
 	}
 	delete(s.drafts, slug)

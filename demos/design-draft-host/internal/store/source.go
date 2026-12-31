@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // Source is one input for a revision. Load reads it and applies all unpack
@@ -100,18 +101,47 @@ func FromDir(dir string) Source {
 				return err
 			}
 			// Hidden files are skipped by add before it reads them.
-			f, err := os.Open(p)
+			if isHidden(strings.Split(name, "/")) {
+				return c.add(name, mode, fi.Size(), nil)
+			}
+			f, size, err := openRegular(p, fi)
 			if err != nil {
+				if errors.Is(err, syscall.ELOOP) || errors.Is(err, errChanged) {
+					return fmt.Errorf("%w: %q: %v", ErrLink, name, err)
+				}
 				return err
 			}
 			defer f.Close()
-			return c.add(name, mode, fi.Size(), f)
+			return c.add(name, mode, size, f)
 		})
 		if err != nil {
 			return nil, err
 		}
 		return c.finish()
 	}}
+}
+
+var errChanged = errors.New("file changed after the folder was read")
+
+// openRegular opens path without following a link, and checks that the opened
+// file is the regular file that the folder walk listed (want). A process that
+// swaps the file or a parent folder for a link between the walk and the open
+// fails this check. It returns the size of the opened file.
+func openRegular(path string, want fs.FileInfo) (*os.File, int64, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, 0, err
+	}
+	got, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, 0, err
+	}
+	if !got.Mode().IsRegular() || !os.SameFile(want, got) {
+		f.Close()
+		return nil, 0, errChanged
+	}
+	return f, got.Size(), nil
 }
 
 // FromZip makes a source from a zip archive.

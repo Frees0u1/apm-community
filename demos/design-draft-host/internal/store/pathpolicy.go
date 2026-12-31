@@ -50,7 +50,7 @@ func (p *PathPolicy) Check(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrPathNotAllowed, err)
 	}
-	if within(p.dataDir, real) {
+	if p.touchesData(real) {
 		return "", fmt.Errorf("%w: the data folder is not a source", ErrPathNotAllowed)
 	}
 	for _, r := range p.roots {
@@ -59,6 +59,42 @@ func (p *PathPolicy) Check(path string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("%w: outside the allowed roots", ErrPathNotAllowed)
+}
+
+// touchesData reports whether path is the data folder, is inside it, or holds
+// it. A source folder that holds the data folder would copy the data.
+//
+// The path comparison fails on a case-insensitive file system, where
+// EvalSymlinks keeps the case that the caller used. So the check also
+// compares file identity (os.SameFile) when the data folder exists.
+func (p *PathPolicy) touchesData(path string) bool {
+	if within(p.dataDir, path) || within(path, p.dataDir) {
+		return true
+	}
+	dataInfo, err := os.Stat(p.dataDir)
+	if err != nil {
+		return false
+	}
+	if hasAncestor(dataInfo, path) {
+		return true
+	}
+	pathInfo, err := os.Stat(path)
+	return err == nil && hasAncestor(pathInfo, p.dataDir)
+}
+
+// hasAncestor reports whether anc is path or one of its parent folders, by
+// file identity.
+func hasAncestor(anc os.FileInfo, path string) bool {
+	for cur := path; ; {
+		if fi, err := os.Stat(cur); err == nil && os.SameFile(anc, fi) {
+			return true
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return false
+		}
+		cur = parent
+	}
 }
 
 func realPath(path string) (string, error) {

@@ -15,8 +15,10 @@ A Go demo that keeps design drafts and their revisions on disk. This first step 
   - a file whose real size differs from its header
   - a text file with a private key header
   - an input over the limits: 2000 files, 20 MiB per file and 50 MiB per revision
+  - a tar.gz with more than 100 MiB of decompressed data. This count includes the hidden and `__MACOSX` entries that the store skips.
+  - a source with more than 20000 entries (10 times the file limit). This count also includes the skipped entries.
 - The store skips hidden entries and `__MACOSX`. It removes one top folder when all files sit in it.
-- A path policy decides if a local source path is allowed. The real path, after symbolic links, must be inside an allowed root. The data folder is never allowed.
+- A path policy decides if a local source path is allowed. The real path, after symbolic links, must be inside an allowed root. The data folder is never allowed. The policy also refuses a folder that holds the data folder. It compares the folders by file identity, so a path with a different letter case is refused on a case-insensitive file system.
 
 ## Data folder
 
