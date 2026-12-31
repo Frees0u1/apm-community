@@ -66,9 +66,9 @@ func newEnv(t *testing.T, maxUpload int64) *env {
 	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	var h http.Handler
 	if maxUpload > 0 {
-		h = newServer(st, token, testPort, logger, maxUpload)
+		h = newServer(st, token, testPort, logger, maxUpload, nil)
 	} else {
-		h = New(st, token, testPort, logger)
+		h = New(st, token, testPort, logger, nil)
 	}
 	return &env{t: t, h: h, st: st, token: token, logs: logs, dataDir: dir}
 }
@@ -368,6 +368,54 @@ func TestWriteNeedsToken(t *testing.T) {
 	wantStatus(t, e.do("GET", "/api/drafts", nil), 200)
 }
 
+// AC-8: with /mcp mounted, only /mcp skips the token. Every other write route
+// still needs it, and /mcp keeps the Host check.
+func TestMCPMountSkipsTokenOnlyForMCP(t *testing.T) {
+	e := newEnv(t, 0)
+	e.createDraft("d")
+	wantStatus(t, e.upload("d", nil, []part{{"files", "a.html", indexHTML}}), 201)
+	stub := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	e.h = New(e.st, e.token, testPort, slog.New(slog.NewTextHandler(io.Discard, nil)), stub)
+
+	for _, method := range []string{"POST", "GET", "DELETE"} {
+		wantStatus(t, e.do(method, "/mcp", strings.NewReader("{}")), http.StatusTeapot)
+	}
+	wantStatus(t, e.do("POST", "/mcp", strings.NewReader("{}"), withHost("evil.example")), 403)
+	for _, rt := range writeRoutes {
+		if rec := e.do(rt.method, rt.path, strings.NewReader("{}")); rec.Code != 403 {
+			t.Errorf("%s %s without token: status %d, want 403", rt.method, rt.path, rec.Code)
+		}
+	}
+	// A path under /mcp/ is not the endpoint and keeps the token check.
+	if rec := e.do("POST", "/mcp/x", strings.NewReader("{}")); rec.Code != 403 {
+		t.Errorf("POST /mcp/x: status %d, want 403", rec.Code)
+	}
+	d, err := e.st.GetDraft("d")
+	if err != nil || len(d.Revisions) != 1 {
+		t.Fatalf("draft after refused writes = %+v, %v", d, err)
+	}
+}
+
+// A streamed response must flush through the request log, with both ways to
+// flush.
+func TestFlushReachesClient(t *testing.T) {
+	e := newEnv(t, 0)
+	for name, flush := range map[string]func(http.ResponseWriter){
+		"Flusher":            func(w http.ResponseWriter) { w.(http.Flusher).Flush() },
+		"ResponseController": func(w http.ResponseWriter) { http.NewResponseController(w).Flush() },
+	} {
+		stub := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { flush(w) })
+		h := New(e.st, e.token, testPort, slog.New(slog.NewTextHandler(io.Discard, nil)), stub)
+		req := httptest.NewRequest("GET", "/mcp", nil)
+		req.Host = "127.0.0.1:" + testPort
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if !rec.Flushed {
+			t.Errorf("%s: the flush did not reach the response writer", name)
+		}
+	}
+}
+
 func TestTokenMatches(t *testing.T) {
 	if !tokenMatches("abc", "abc") || tokenMatches("abc", "abd") || tokenMatches("abc", "") || tokenMatches("abc", "abcd") {
 		t.Fatal("tokenMatches gives a wrong answer")
@@ -435,7 +483,7 @@ func TestWrongHostRefused(t *testing.T) {
 func TestHostWithoutPortOnPort80(t *testing.T) {
 	e := newEnv(t, 0)
 	logger := slog.New(slog.NewTextHandler(e.logs, nil))
-	h80 := New(e.st, e.token, "80", logger)
+	h80 := New(e.st, e.token, "80", logger, nil)
 	get := func(h http.Handler, host string) int {
 		req := httptest.NewRequest("GET", "/", nil)
 		req.Host = host

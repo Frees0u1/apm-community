@@ -149,6 +149,46 @@ func TestLoadConfigRefusesNonLoopback(t *testing.T) {
 	}
 }
 
+func TestLoadConfigRoots(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	list := a + string(os.PathListSeparator) + string(os.PathListSeparator) + b
+	c, err := loadConfig(env(map[string]string{"DDH_ROOTS": list}))
+	if err != nil || len(c.Roots) != 2 || c.Roots[0] != a || c.Roots[1] != b {
+		t.Fatalf("roots = %+v, %v", c.Roots, err)
+	}
+	c, err = loadConfig(env(nil))
+	if err != nil || len(c.Roots) != 0 {
+		t.Fatalf("default roots = %+v, %v", c.Roots, err)
+	}
+	_, err = loadConfig(env(map[string]string{"DDH_ROOTS": "relative/dir"}))
+	if err == nil || !strings.Contains(err.Error(), "DDH_ROOTS") {
+		t.Fatalf("relative root: err = %v", err)
+	}
+}
+
+// The default roots are the repository root and its .worktrees folder, found
+// by a walk up from the working folder.
+func TestDefaultRoots(t *testing.T) {
+	repo := t.TempDir()
+	if err := os.WriteFile(repo+"/.git", []byte("gitdir: elsewhere"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deep := repo + "/demos/design-draft-host"
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := defaultRoots(deep)
+	if len(got) != 2 || got[0] != repo || got[1] != repo+"/.worktrees" {
+		t.Fatalf("roots = %v", got)
+	}
+	// No .git entry on the way up: no root. Skip when the test folder has a
+	// repository above it.
+	plain := t.TempDir()
+	if got := defaultRoots(plain); got != nil {
+		t.Skipf("a repository holds the temp folder: %v", got)
+	}
+}
+
 func TestLoadConfigAllowLogins(t *testing.T) {
 	for _, c := range []struct {
 		in   string
@@ -188,6 +228,39 @@ func TestViewHandlerAppliesAllowList(t *testing.T) {
 	}
 	if got := get(config{AllowLogins: []string{"a@x.test"}}); got != 403 {
 		t.Errorf("allowlist, no login: status = %d, want 403", got)
+	}
+}
+
+// In a linked worktree, .git is a file. The roots follow it to the main
+// repository, and also hold the worktree itself.
+func TestDefaultRootsLinkedWorktree(t *testing.T) {
+	base := t.TempDir()
+	main := base + "/main"
+	wt := base + "/elsewhere/wt"
+	gitdir := main + "/.git/worktrees/wt"
+	for _, d := range []string{gitdir, wt + "/demos/x"} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(gitdir+"/commondir", []byte("../..\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(wt+"/.git", []byte("gitdir: "+gitdir+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := defaultRoots(wt + "/demos/x")
+	want := []string{main, main + "/.worktrees", wt}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("roots = %v, want %v", got, want)
+	}
+	// A .git file with another form falls back to the worktree itself.
+	if err := os.WriteFile(wt+"/.git", []byte("nonsense"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got = defaultRoots(wt)
+	if len(got) != 2 || got[0] != wt {
+		t.Fatalf("fallback roots = %v", got)
 	}
 }
 
