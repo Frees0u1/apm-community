@@ -3,12 +3,17 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"design-draft-host/internal/store"
 )
 
 func tcp(t *testing.T) listener {
@@ -181,6 +186,48 @@ func TestDefaultRoots(t *testing.T) {
 	plain := t.TempDir()
 	if got := defaultRoots(plain); got != nil {
 		t.Skipf("a repository holds the temp folder: %v", got)
+	}
+}
+
+func TestLoadConfigAllowLogins(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		want []string
+	}{
+		{"", nil},
+		{" , ,", nil},
+		{"a@x.test", []string{"a@x.test"}},
+		{" a@x.test , b@x.test ,, c@x.test,", []string{"a@x.test", "b@x.test", "c@x.test"}},
+	} {
+		got, err := loadConfig(env(map[string]string{"DDH_ALLOW_LOGINS": c.in}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Join(got.AllowLogins, "|") != strings.Join(c.want, "|") || len(got.AllowLogins) != len(c.want) {
+			t.Errorf("DDH_ALLOW_LOGINS=%q: got %q, want %q", c.in, got.AllowLogins, c.want)
+		}
+	}
+}
+
+// viewHandler wraps the view handler with the allowlist.
+func TestViewHandlerAppliesAllowList(t *testing.T) {
+	st, err := store.Open(t.TempDir(), store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	get := func(cfg config) int {
+		r := httptest.NewRequest(http.MethodGet, "/api/drafts", nil)
+		r.Host = "host.tailnet.test"
+		w := httptest.NewRecorder()
+		viewHandler(cfg, st, logger).ServeHTTP(w, r)
+		return w.Code
+	}
+	if got := get(config{}); got != 200 {
+		t.Errorf("no allowlist: status = %d, want 200", got)
+	}
+	if got := get(config{AllowLogins: []string{"a@x.test"}}); got != 403 {
+		t.Errorf("allowlist, no login: status = %d, want 403", got)
 	}
 }
 

@@ -48,6 +48,7 @@ Then open `http://127.0.0.1:8791/` in a browser. The page lists the drafts. Crea
 | `DDH_ADMIN_ADDR` | `127.0.0.1:8791` | The admin listener |
 | `DDH_VIEW_ADDR` | `127.0.0.1:8792` | The view listener |
 | `DDH_ROOTS` | the repository root and its `.worktrees` folder | The folders that `push_revision` may read. Separate them with the path list separator (`:` on macOS and Linux). Each folder must be an absolute path. |
+| `DDH_ALLOW_LOGINS` | empty | Tailnet logins that may use the view listener. Empty means no limit. See "Allowed logins". |
 
 Both addresses must be `127.0.0.1` with a port. The server stops at start when an address has another host, a host name, IPv6 or no port.
 
@@ -178,9 +179,69 @@ The `/d/{slug}/` route redirects, and does not serve the entry page itself. The 
 - The gallery, preview and compare pages have `Content-Security-Policy: default-src 'self'; base-uri 'none'; form-action 'none'`.
 - A prototype is arbitrary HTML and JavaScript. The preview and compare pages show it in `<iframe sandbox="allow-scripts">` with no `allow-same-origin`. Each file response also has `Content-Security-Policy: sandbox allow-scripts`, so a file that opens in its own tab runs in an opaque origin too. A file response sends `Access-Control-Allow-Origin: *` only when the browser sets `Sec-Fetch-Dest` to `font`, `script` or `style`, so a sandboxed page can load its fonts and module scripts. A `fetch()` from any page gets no such header, so a web page of another site cannot read an HTML or JSON file. For the same reason, a prototype cannot `fetch()` its own JSON files. File responses have no `frame-ancestors`, so the preview can frame them.
 
-### No Host check
+### Host check
 
-The view listener does not check the `Host` header. A later step serves this listener under a tailnet name with `tailscale serve`, so the name is not known here. The listener holds no secret and has no write route, so DNS rebinding gives an attacker only what any visitor can read. The admin listener keeps its Host check.
+When `DDH_ALLOW_LOGINS` is not set, the view listener does not check the `Host` header. The tailnet name is not known here. The listener holds no secret and has no write route, so DNS rebinding gives an attacker only what any visitor can read.
+
+When `DDH_ALLOW_LOGINS` is set, the `Tailscale-User-Login` header and the `Host` header decide access. See "Allowed logins". The admin listener keeps its own Host check in both cases.
+
+### Allowed logins
+
+`DDH_ALLOW_LOGINS` is a comma-separated list of tailnet logins. The server removes outer spaces and drops empty entries.
+
+- When the list is empty, the view listener accepts every request.
+- When the list has entries, the view listener accepts a request in two cases:
+  - The `Tailscale-User-Login` header matches an entry. The match removes outer spaces and ignores ASCII letter case.
+  - The request is local. A local request has no `Tailscale-User-Login`, `X-Forwarded-For`, `X-Forwarded-Host` or `Forwarded` header. Its `Host` (port removed) is `localhost` or a loopback IP address.
+- The listener refuses every other request with a plain-text 403 and `Cache-Control: no-store`. A tagged node has no login header, so it gets 403 unless the request is local. A request with a loopback `Host` and a forwarding header also gets 403.
+- The 403 response and the log hold no login. The start log gives only the number of logins.
+
+The HTTP proxy form of `tailscale serve` removes any `Tailscale-User-*` header that a client sends, and sets its own. It also adds `X-Forwarded-For` and `X-Forwarded-Host`. A client on the tailnet cannot spoof the login. A local process can send any header, but a local process can already read the same data.
+
+The allowlist holds only with the HTTP proxy form, which has an `http://` target. The `--tcp` and `--tls-terminated-tcp` forms forward raw bytes. They remove no header and add no header. A tailnet peer can then send a forged login or a loopback `Host`, and pass the allowlist. Never use them for the view listener.
+
+## Tailnet preview
+
+Use `tailscale serve` to open the view listener from a second device on your tailnet. Replace `8792` with the port of `DDH_VIEW_ADDR`.
+
+```
+tailscale serve --bg --https=8443 http://127.0.0.1:8792
+```
+
+Open `https://<machine-name>.<tailnet-name>.ts.net:8443/` on the second device. Use the name that `tailscale serve status` shows.
+
+To turn it off:
+
+```
+tailscale serve --https=8443 off
+```
+
+- Never expose the admin listener with `tailscale serve`. It holds the write routes and the token.
+- Never use `tailscale funnel`. It makes the listener public.
+- Never use `--tcp` or `--tls-terminated-tcp` for the view listener. Use only the HTTP proxy form above, with an `http://` target. The allowlist does not hold with a raw forward.
+- To limit the viewers, set `DDH_ALLOW_LOGINS` before the server starts.
+
+This repository holds no tailnet name and no login. Keep them in your own environment.
+
+## Start at login
+
+On macOS, `launchd/install.sh` installs a launchd agent. The agent starts the server at login and starts it again if it stops.
+
+```
+DDH_ALLOW_LOGINS=<login>,<login> demos/design-draft-host/launchd/install.sh
+```
+
+- The script builds `bin/design-draft-host` with `go build`. launchd has a short `PATH` and cannot use `go run`.
+- The script fills `launchd/design-draft-host.plist.template` with absolute paths, and writes the result to `~/Library/LaunchAgents/local.design-draft-host.plist`. Then it loads the agent.
+- The script reads `DDH_ALLOW_LOGINS` and `DDH_DATA_DIR` from the environment at install time. `DDH_DATA_DIR` must be an absolute path.
+- When you run the script again, a variable that is not set keeps the value of the installed plist. To change a value, set it. To remove the allowlist, set `DDH_ALLOW_LOGINS=` to an empty string.
+- The script prints the number of allowed logins, and a warning when the number is 0.
+- The script waits until launchd has removed the old agent, and then loads the new one.
+- `install.sh --print` writes the filled plist to standard output. It changes nothing.
+- `install.sh --uninstall` unloads the agent and removes the plist.
+- The agent writes its log to `~/Library/Logs/design-draft-host/design-draft-host.log`.
+
+The `.gitignore` of this demo ignores `bin/`. Never commit the installed plist.
 
 ## Run the tests
 

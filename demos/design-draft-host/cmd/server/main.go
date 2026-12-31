@@ -8,6 +8,8 @@
 //	DDH_ROOTS       folders that push_revision may read, separated by the path
 //	                list separator (default: the repository root and its
 //	                .worktrees folder, found from the working folder)
+//	DDH_ALLOW_LOGINS  comma-separated tailnet logins allowed on the view
+//	                  listener (default: empty, no limit)
 //
 // Both addresses must be IPv4 loopback addresses: 127.0.0.1 with a port.
 package main
@@ -24,6 +26,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -46,6 +49,9 @@ type config struct {
 	// Roots are the absolute folders that push_revision may read. Empty means
 	// DDH_ROOTS is not set: run then uses defaultRoots.
 	Roots []string
+	// AllowLogins limits the view listener to these tailnet logins. Empty
+	// means no limit.
+	AllowLogins []string
 }
 
 // parseRoots splits a list of absolute folders with os.PathListSeparator. It
@@ -120,7 +126,19 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if c.Roots, err = parseRoots(getenv("DDH_ROOTS")); err != nil {
 		return config{}, fmt.Errorf("DDH_ROOTS: %w", err)
 	}
+	c.AllowLogins = splitList(getenv("DDH_ALLOW_LOGINS"))
 	return c, nil
+}
+
+// splitList splits s on commas, removes outer spaces and drops empty entries.
+func splitList(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func main() {
@@ -170,12 +188,17 @@ func run(logger *slog.Logger) error {
 	}
 	mcpHandler := mcpserver.New(st, policy, "http://"+cfg.ViewAddr, logger)
 	adminSrv := newServer(admin.New(st, token, port, logger, mcpHandler))
-	viewSrv := newServer(view.New(st, logger))
+	viewSrv := newServer(viewHandler(cfg, st, logger))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	logger.Info("admin listener", "url", "http://"+cfg.AdminAddr+"/", "data", st.Dir())
-	logger.Info("view listener", "url", "http://"+cfg.ViewAddr+"/")
+	logger.Info("view listener", "url", "http://"+cfg.ViewAddr+"/", "allowed_logins", len(cfg.AllowLogins))
 	return serveAll(ctx, []listener{{adminSrv, adminLn}, {viewSrv, viewLn}})
+}
+
+// viewHandler builds the read-only handler and limits it to cfg.AllowLogins.
+func viewHandler(cfg config, st *store.Store, logger *slog.Logger) http.Handler {
+	return view.AllowLogins(cfg.AllowLogins, view.New(st, logger))
 }
 
 func newServer(h http.Handler) *http.Server {
