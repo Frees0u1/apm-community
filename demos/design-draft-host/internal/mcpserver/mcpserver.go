@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -53,10 +54,27 @@ func New(st *store.Store, policy *store.PathPolicy, viewBase string, logger *slo
 	s := &server{st: st, policy: policy, viewBase: strings.TrimRight(viewBase, "/"), log: logger}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "design-draft-host", Version: "1.0.0"}, nil)
 	s.addTools(srv)
-	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
-		// Keep the DNS-rebinding protection of the SDK on.
-		DisableLocalhostProtection: false,
-	})
+	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, streamOptions)
+}
+
+const (
+	// SessionTimeout closes a session that gets no request for this long. A
+	// client that crashes, or does not send DELETE, then leaves no session in
+	// memory for ever.
+	SessionTimeout = 30 * time.Minute
+
+	// MaxRequestBytes is the largest body of one /mcp request. It fits the
+	// largest revision (store.MaxRevisionBytes) as base64 (4/3) and the JSON
+	// around it. The SDK default of 4 MiB would refuse a large inline
+	// push_revision with a transport error.
+	MaxRequestBytes = store.MaxRevisionBytes/3*4 + 1<<20
+)
+
+var streamOptions = &mcp.StreamableHTTPOptions{
+	// Keep the DNS-rebinding protection of the SDK on.
+	DisableLocalhostProtection: false,
+	SessionTimeout:             SessionTimeout,
+	MaxRequestBodyBytes:        MaxRequestBytes,
 }
 
 func boolPtr(b bool) *bool { return &b }
@@ -72,7 +90,7 @@ func (s *server) addTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "get_draft", Description: "Get one draft and its revisions.", Annotations: readOnly}, s.getDraft)
 	mcp.AddTool(srv, &mcp.Tool{Name: "create_draft", Description: "Create a draft. The default slug is pr-<n> when pr is set.", Annotations: additive}, s.createDraft)
 	mcp.AddTool(srv, &mcp.Tool{Name: "update_draft", Description: "Change the title, the PR, the issue or the status of a draft.", Annotations: additive}, s.updateDraft)
-	mcp.AddTool(srv, &mcp.Tool{Name: "push_revision", Description: "Add a revision from an absolute path (a folder or an archive under the allowed roots) or from inline files. Give exactly one of path and files.", Annotations: additive}, s.pushRevision)
+	mcp.AddTool(srv, &mcp.Tool{Name: "push_revision", Description: "Add a revision from an absolute path (a folder or an archive under the allowed roots) or from inline files. Give exactly one of path and files. A request body is limited to about 66 MiB, so send a large revision with path.", Annotations: additive}, s.pushRevision)
 	mcp.AddTool(srv, &mcp.Tool{Name: "get_revision", Description: "Get the metadata and the file list of one revision.", Annotations: readOnly}, s.getRevision)
 	mcp.AddTool(srv, &mcp.Tool{Name: "read_file", Description: "Read one text file of a revision, up to a size limit.", Annotations: readOnly}, s.readFile)
 	mcp.AddTool(srv, &mcp.Tool{Name: "delete_revision", Description: "Delete one revision. Needs confirm: true.", Annotations: destructive}, s.deleteRevision)

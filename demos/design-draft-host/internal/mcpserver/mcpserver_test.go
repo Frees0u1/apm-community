@@ -233,6 +233,20 @@ func TestPushRevisionInlineFiles(t *testing.T) {
 	}
 }
 
+// An inline revision above the 4 MiB default of the SDK body limit works.
+func TestPushRevisionLargeInline(t *testing.T) {
+	e := newEnv(t)
+	e.ok("create_draft", args{"slug": "big"}, nil)
+	data := bytes.Repeat([]byte{0x89, 'P', 'N', 'G'}, 1<<20) // 4 MiB, 5.6 MiB as base64
+	var p pushed
+	e.ok("push_revision", args{"slug": "big", "files": []args{
+		{"name": "a.png", "base64": base64.StdEncoding.EncodeToString(data)},
+	}}, &p)
+	if p.Reference != "big/r1" || p.Revision.Bytes != int64(len(data)) {
+		t.Fatalf("%+v", p)
+	}
+}
+
 // AC-2: the path policy.
 func TestPushRevisionPath(t *testing.T) {
 	e := newEnv(t)

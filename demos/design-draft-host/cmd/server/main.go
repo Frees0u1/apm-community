@@ -73,9 +73,18 @@ func parseRoots(list string) ([]string, error) {
 // defaultRoots walks up from start to the first folder that has a .git entry
 // and returns the roots of the path policy for it. It returns nil when there is
 // no such folder.
+//
+// In a linked worktree, .git is a file. The roots are then the main repository
+// and its .worktrees folder, and also the worktree itself, which can lie
+// outside both. A worktree that the engine creates elsewhere needs DDH_ROOTS.
 func defaultRoots(start string) []string {
 	for dir := start; ; {
-		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+		if fi, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			if fi.Mode().IsRegular() {
+				if main := mainRepoRoot(dir); main != "" && main != dir {
+					return append(store.DefaultRoots(main), dir)
+				}
+			}
 			return store.DefaultRoots(dir)
 		}
 		parent := filepath.Dir(dir)
@@ -84,6 +93,37 @@ func defaultRoots(start string) []string {
 		}
 		dir = parent
 	}
+}
+
+// mainRepoRoot returns the main repository folder of the linked worktree in
+// dir. It follows the gitdir line of the .git file, then the commondir file of
+// that folder. It returns "" when a file is missing or has another form.
+func mainRepoRoot(dir string) string {
+	raw, err := os.ReadFile(filepath.Join(dir, ".git"))
+	if err != nil {
+		return ""
+	}
+	gitdir, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir:")
+	if !ok {
+		return ""
+	}
+	gitdir = strings.TrimSpace(gitdir)
+	if !filepath.IsAbs(gitdir) {
+		gitdir = filepath.Join(dir, gitdir)
+	}
+	common, err := os.ReadFile(filepath.Join(gitdir, "commondir"))
+	if err != nil {
+		return ""
+	}
+	commonDir := strings.TrimSpace(string(common))
+	if !filepath.IsAbs(commonDir) {
+		commonDir = filepath.Join(gitdir, commonDir)
+	}
+	commonDir = filepath.Clean(commonDir)
+	if filepath.Base(commonDir) != ".git" {
+		return ""
+	}
+	return filepath.Dir(commonDir)
 }
 
 // parseLoopback checks that addr is 127.0.0.1 with a port, and returns it in
@@ -186,6 +226,7 @@ func run(logger *slog.Logger) error {
 	if len(roots) == 0 {
 		logger.Warn("no source roots: push_revision with a path is refused; set DDH_ROOTS")
 	}
+	logger.Info("source roots for push_revision", "roots", roots)
 	mcpHandler := mcpserver.New(st, policy, "http://"+cfg.ViewAddr, logger)
 	adminSrv := newServer(admin.New(st, token, port, logger, mcpHandler))
 	viewSrv := newServer(viewHandler(cfg, st, logger))

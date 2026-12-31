@@ -52,7 +52,7 @@ Then open `http://127.0.0.1:8791/` in a browser. The page lists the drafts. Crea
 
 Both addresses must be `127.0.0.1` with a port. The server stops at start when an address has another host, a host name, IPv6 or no port.
 
-Without `DDH_ROOTS`, the server walks up from its working folder to the first folder that has a `.git` entry. That folder and its `.worktrees` folder are the roots. If the walk finds no such folder, the server has no root. It logs a warning at start and `push_revision` refuses every `path`. The data folder is never a source, also when it is inside a root.
+Without `DDH_ROOTS`, the server walks up from its working folder to the first folder that has a `.git` entry. That folder and its `.worktrees` folder are the roots. If that `.git` entry is a file (a linked worktree), the server follows it to the main repository. The roots are then the main repository, its `.worktrees` folder and the worktree itself. A worktree in any other place needs `DDH_ROOTS`. The server logs the roots in effect at start. If the walk finds no such folder, the server has no root. It logs a warning at start and `push_revision` refuses every `path`. The data folder is never a source, also when it is inside a root.
 
 ## Admin API
 
@@ -103,6 +103,8 @@ A local process can already reach the loopback listener, so the token only guard
 3. The DNS-rebinding protection of the SDK, which stays on.
 
 Only the path `/mcp` skips the token. Every other admin route keeps the token check. A long-lived GET stream can end at the idle timeout of the listener (2 minutes). The SDK client then connects again.
+
+A session that gets no request for 30 minutes is closed, so a client that crashes leaves nothing in memory. The body of one request is limited to about 66 MiB. This fits the largest revision (50 MiB) as base64. A larger inline `push_revision` gets HTTP 413 from the transport and not a tool result. Send a large revision with `path`.
 
 ### Tools
 

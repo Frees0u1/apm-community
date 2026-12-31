@@ -231,6 +231,39 @@ func TestViewHandlerAppliesAllowList(t *testing.T) {
 	}
 }
 
+// In a linked worktree, .git is a file. The roots follow it to the main
+// repository, and also hold the worktree itself.
+func TestDefaultRootsLinkedWorktree(t *testing.T) {
+	base := t.TempDir()
+	main := base + "/main"
+	wt := base + "/elsewhere/wt"
+	gitdir := main + "/.git/worktrees/wt"
+	for _, d := range []string{gitdir, wt + "/demos/x"} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(gitdir+"/commondir", []byte("../..\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(wt+"/.git", []byte("gitdir: "+gitdir+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := defaultRoots(wt + "/demos/x")
+	want := []string{main, main + "/.worktrees", wt}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("roots = %v, want %v", got, want)
+	}
+	// A .git file with another form falls back to the worktree itself.
+	if err := os.WriteFile(wt+"/.git", []byte("nonsense"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got = defaultRoots(wt)
+	if len(got) != 2 || got[0] != wt {
+		t.Fatalf("fallback roots = %v", got)
+	}
+}
+
 // A refused address stops run before it opens the data folder or listens.
 func TestRunRefusesBeforeTouchingData(t *testing.T) {
 	dir := t.TempDir() + "/data"
