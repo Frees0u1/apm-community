@@ -1,6 +1,6 @@
 # design-draft-host
 
-A Go demo that keeps design drafts and their revisions on disk. The service has an admin listener with a REST API and a drag-and-drop page. The view listener is not part of this step.
+A Go demo that keeps design drafts and their revisions on disk. The service has two listeners. The admin listener has a REST API and a drag-and-drop page. The view listener is read-only. It has a gallery, the files of each revision, a frame preview and a side-by-side view of two revisions.
 
 ## What it does
 
@@ -46,7 +46,7 @@ Then open `http://127.0.0.1:8791/` in a browser. The page lists the drafts. Crea
 |---|---|---|
 | `DDH_DATA_DIR` | `data` | The data folder |
 | `DDH_ADMIN_ADDR` | `127.0.0.1:8791` | The admin listener |
-| `DDH_VIEW_ADDR` | `127.0.0.1:8792` | Reserved for the view listener. The server only checks the value. |
+| `DDH_VIEW_ADDR` | `127.0.0.1:8792` | The view listener |
 
 Both addresses must be `127.0.0.1` with a port. The server stops at start when an address has another host, a host name, IPv6 or no port.
 
@@ -83,6 +83,38 @@ The admin listener runs three checks on every route:
 3. Each write (`POST`, `PATCH`, `DELETE`) needs the header `X-DDH-Token`. The server compares it in constant time. A missing or wrong token gets 403.
 
 At first start, the server creates the token in `<data>/token` with mode 0600. Later starts read the file. The server refuses a token file that has a wider mode or that does not hold 64 lowercase hex characters. To make a new token, delete the file. The token is in the `<meta name="ddh-token">` tag of the admin page. No API response, no error response and no log line holds it.
+
+## View listener
+
+Open `http://127.0.0.1:8792/` in a browser. The gallery groups the drafts by PR, then by issue, then the drafts with neither. A filter selects `active`, `archived` or all drafts. Each draft lists its revisions with the number, date, note, commit, entry file, file count and size. Each revision has a Preview link and a link to compare it with the revision before it.
+
+The view listener accepts only `GET` and `HEAD`. Any other method gets 404 or 405.
+
+| Route | Use |
+|---|---|
+| `GET /` | The gallery page. |
+| `GET /api/drafts` | The drafts and their revisions, as JSON. The gallery reads it. |
+| `GET /d/{slug}/` | Answers 302 to the newest revision, `/d/{slug}/r{N}/`, with `Cache-Control: no-store`. |
+| `GET /d/{slug}/r{N}/` | The entry file of revision N. |
+| `GET /d/{slug}/r{N}/{path}` | One file of revision N. |
+| `GET /p/{slug}/r{N}/` | The preview page: one revision in a frame, with a switch between 1280 px and 390 px. |
+| `GET /compare/{slug}/?a={N}&b={M}` | The compare page: two revisions side by side, with the same width switch. Without `a` and `b`, it shows the newest revision and the one before it. |
+
+The `/d/{slug}/` route redirects, and does not serve the entry page itself. The relative links of a prototype then resolve inside `r{N}/`, and a file name cannot clash with the `r{N}` segment.
+
+### Safety checks
+
+- A request path with a `.` or `..` segment, an empty inner segment, an encoded dot (`%2e`), an encoded slash or backslash, or a NUL byte gets 404 before any file system access. The 404 comes directly, not as a redirect to a cleaned path.
+- The server opens a file only through an `os.Root` at the revision folder. A symbolic link out of the folder fails to open.
+- A folder path inside a revision gets 404. The server never lists a folder.
+- The view code gets only the store. It never gets the admin token or the data folder path, and it never writes. No response holds the token.
+- Every response has `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The type comes from the file extension (the extensions that the store accepts). Other names get `application/octet-stream`.
+- The gallery, preview and compare pages have `Content-Security-Policy: default-src 'self'; base-uri 'none'; form-action 'none'`.
+- A prototype is arbitrary HTML and JavaScript. The preview and compare pages show it in `<iframe sandbox="allow-scripts">` with no `allow-same-origin`. Each file response also has `Content-Security-Policy: sandbox allow-scripts`, so a file that opens in its own tab runs in an opaque origin too. File responses send `Access-Control-Allow-Origin: *`, so a sandboxed page can load its fonts and module scripts. File responses have no `frame-ancestors`, so the preview can frame them.
+
+### No Host check
+
+The view listener does not check the `Host` header. A later step serves this listener under a tailnet name with `tailscale serve`, so the name is not known here. The listener holds no secret and has no write route, so DNS rebinding gives an attacker only what any visitor can read. The admin listener keeps its Host check.
 
 ## Run the tests
 

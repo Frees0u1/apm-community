@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Slug}} r{{.Rev.N}}</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body class="wide">
+<header class="bar">
+  <h1><a href="/">Drafts</a> / {{.Slug}} <span class="rev">r{{.Rev.N}}</span></h1>
+  <span class="title">{{.Title}}</span>
+  <div class="switch" role="group" aria-label="Frame width">
+    <button type="button" data-width="1280" aria-pressed="true">1280 px</button>
+    <button type="button" data-width="390" aria-pressed="false">390 px</button>
+  </div>
+  <a href="{{.Compare}}">Compare</a>
+  <a href="{{.Rev.URL}}">Open alone</a>
+</header>
+{{if .Rev.Note}}<p class="note">{{.Rev.Note}}</p>{{end}}
+<div class="frames w1280" data-frames>
+  <iframe title="{{.Slug}} r{{.Rev.N}}" sandbox="allow-scripts" src="{{.Rev.URL}}"></iframe>
+</div>
+<script src="/assets/frame.js"></script>
+</body>
+</html>

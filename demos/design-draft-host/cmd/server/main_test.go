@@ -1,10 +1,90 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
+
+func tcp(t *testing.T) listener {
+	t.Helper()
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return listener{newServer(http.NotFoundHandler()), ln}
+}
+
+func reachable(addr string) bool {
+	c, err := net.DialTimeout("tcp4", addr, 200*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
+}
+
+func within(t *testing.T, f func() error) error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- f() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(10 * time.Second):
+		t.Fatal("serveAll did not return")
+		return nil
+	}
+}
+
+// A cancelled context stops both servers.
+func TestServeAllStopsBothOnCancel(t *testing.T) {
+	a, v := tcp(t), tcp(t)
+	aAddr, vAddr := a.ln.Addr().String(), v.ln.Addr().String()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serveAll(ctx, []listener{a, v}) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for !(reachable(aAddr) && reachable(vAddr)) {
+		if time.Now().After(deadline) {
+			t.Fatal("servers did not start")
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("serveAll = %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("serveAll did not return")
+	}
+	if reachable(aAddr) || reachable(vAddr) {
+		t.Fatal("a listener stays open after the stop")
+	}
+}
+
+// A failure of one Serve stops the other server and gives the error.
+func TestServeAllStopsBothOnError(t *testing.T) {
+	a, v := tcp(t), tcp(t)
+	vAddr := v.ln.Addr().String()
+	a.ln.Close() // Serve on a closed listener fails at once.
+	err := within(t, func() error { return serveAll(context.Background(), []listener{a, v}) })
+	if err == nil {
+		t.Fatal("serveAll hid the error")
+	}
+	if errors.Is(err, http.ErrServerClosed) {
+		t.Fatalf("err = %v", err)
+	}
+	if reachable(vAddr) {
+		t.Fatal("the second listener stays open after the first failed")
+	}
+}
 
 func TestParseLoopbackAccepts(t *testing.T) {
 	got, err := parseLoopback("127.0.0.1:8791")

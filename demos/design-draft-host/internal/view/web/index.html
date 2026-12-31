@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design drafts</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header class="bar">
+  <h1>Design drafts</h1>
+  <label class="filter">Status
+    <select id="status-filter">
+      <option value="active" selected>Active</option>
+      <option value="archived">Archived</option>
+      <option value="all">All</option>
+    </select>
+  </label>
+</header>
+<p id="note" class="note" role="status"></p>
+<main id="gallery"></main>
+<script src="/assets/app.js"></script>
+</body>
+</html>

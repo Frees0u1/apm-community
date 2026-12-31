@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Slug}}: r{{.A.N}} and r{{.B.N}}</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body class="wide">
+<header class="bar">
+  <h1><a href="/">Drafts</a> / {{.Slug}}</h1>
+  <span class="title">{{.Title}}</span>
+  <div class="switch" role="group" aria-label="Frame width">
+    <button type="button" data-width="1280" aria-pressed="true">1280 px</button>
+    <button type="button" data-width="390" aria-pressed="false">390 px</button>
+  </div>
+</header>
+<nav class="picker" aria-label="Choose revisions">
+  <span>Left</span>
+  {{range .Revisions}}<a href="{{.AURL}}"{{if .IsA}} aria-current="true"{{end}}>r{{.N}}</a>{{end}}
+  <span>Right</span>
+  {{range .Revisions}}<a href="{{.BURL}}"{{if .IsB}} aria-current="true"{{end}}>r{{.N}}</a>{{end}}
+</nav>
+<div class="frames w1280" data-frames>
+  <section class="side">
+    <h2>r{{.A.N}}{{if .A.Note}} <small>{{.A.Note}}</small>{{end}}</h2>
+    <iframe title="{{.Slug}} r{{.A.N}}" sandbox="allow-scripts" src="{{.A.URL}}"></iframe>
+  </section>
+  <section class="side">
+    <h2>r{{.B.N}}{{if .B.Note}} <small>{{.B.Note}}</small>{{end}}</h2>
+    <iframe title="{{.Slug}} r{{.B.N}}" sandbox="allow-scripts" src="{{.B.URL}}"></iframe>
+  </section>
+</div>
+<script src="/assets/frame.js"></script>
+</body>
+</html>
