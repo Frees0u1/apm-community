@@ -4,7 +4,7 @@
 //
 //	DDH_DATA_DIR    data folder (default "data")
 //	DDH_ADMIN_ADDR  admin listener (default 127.0.0.1:8791)
-//	DDH_VIEW_ADDR   view listener (default 127.0.0.1:8792)
+//	DDH_VIEW_ADDR   read-only view listener (default 127.0.0.1:8792)
 //
 // Both addresses must be IPv4 loopback addresses: 127.0.0.1 with a port.
 package main
@@ -25,6 +25,7 @@ import (
 
 	"design-draft-host/internal/admin"
 	"design-draft-host/internal/store"
+	"design-draft-host/internal/view"
 )
 
 const (
@@ -101,27 +102,65 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	_, port, _ := net.SplitHostPort(cfg.AdminAddr)
-	ln, err := net.Listen("tcp4", cfg.AdminAddr)
+	adminLn, err := net.Listen("tcp4", cfg.AdminAddr)
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{
-		Handler:           admin.New(st, token, port, logger),
+	viewLn, err := net.Listen("tcp4", cfg.ViewAddr)
+	if err != nil {
+		adminLn.Close()
+		return err
+	}
+	adminSrv := newServer(admin.New(st, token, port, logger))
+	viewSrv := newServer(view.New(st, logger))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	logger.Info("admin listener", "url", "http://"+cfg.AdminAddr+"/", "data", st.Dir())
+	logger.Info("view listener", "url", "http://"+cfg.ViewAddr+"/")
+	return serveAll(ctx, []listener{{adminSrv, adminLn}, {viewSrv, viewLn}})
+}
+
+func newServer(h http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       10 * time.Minute,
 		IdleTimeout:       2 * time.Minute,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	go func() {
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		srv.Shutdown(shutdown)
-	}()
-	logger.Info("admin listener", "url", "http://"+cfg.AdminAddr+"/", "data", st.Dir())
-	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
+}
+
+type listener struct {
+	srv *http.Server
+	ln  net.Listener
+}
+
+// serveAll serves every listener until ctx ends or one Serve fails. It then
+// shuts down all servers, waits for them, and returns the first failure.
+func serveAll(ctx context.Context, ls []listener) error {
+	errs := make(chan error, len(ls))
+	for _, l := range ls {
+		go func() { errs <- l.srv.Serve(l.ln) }()
 	}
-	return nil
+	var first error
+	select {
+	case <-ctx.Done():
+	case err := <-errs:
+		// A Serve that returns before shutdown is a failure, also a nil one.
+		first = err
+		if first == nil || errors.Is(first, http.ErrServerClosed) {
+			first = errors.New("a server stopped")
+		}
+		errs <- nil // keep the count: this goroutine has reported
+	}
+	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, l := range ls {
+		l.srv.Shutdown(shutdown)
+	}
+	for range ls {
+		if err := <-errs; err != nil && !errors.Is(err, http.ErrServerClosed) && first == nil {
+			first = err
+		}
+	}
+	return first
 }
