@@ -5,6 +5,8 @@
 //	DDH_DATA_DIR    data folder (default "data")
 //	DDH_ADMIN_ADDR  admin listener (default 127.0.0.1:8791)
 //	DDH_VIEW_ADDR   read-only view listener (default 127.0.0.1:8792)
+//	DDH_ALLOW_LOGINS  comma-separated tailnet logins allowed on the view
+//	                  listener (default: empty, no limit)
 //
 // Both addresses must be IPv4 loopback addresses: 127.0.0.1 with a port.
 package main
@@ -20,6 +22,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -38,6 +41,9 @@ type config struct {
 	DataDir   string
 	AdminAddr string
 	ViewAddr  string
+	// AllowLogins limits the view listener to these tailnet logins. Empty
+	// means no limit.
+	AllowLogins []string
 }
 
 // parseLoopback checks that addr is 127.0.0.1 with a port, and returns it in
@@ -77,7 +83,19 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if c.AdminAddr == c.ViewAddr {
 		return config{}, errors.New("DDH_ADMIN_ADDR and DDH_VIEW_ADDR must differ")
 	}
+	c.AllowLogins = splitList(getenv("DDH_ALLOW_LOGINS"))
 	return c, nil
+}
+
+// splitList splits s on commas, removes outer spaces and drops empty entries.
+func splitList(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func main() {
@@ -112,12 +130,17 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	adminSrv := newServer(admin.New(st, token, port, logger))
-	viewSrv := newServer(view.New(st, logger))
+	viewSrv := newServer(viewHandler(cfg, st, logger))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	logger.Info("admin listener", "url", "http://"+cfg.AdminAddr+"/", "data", st.Dir())
-	logger.Info("view listener", "url", "http://"+cfg.ViewAddr+"/")
+	logger.Info("view listener", "url", "http://"+cfg.ViewAddr+"/", "allowed_logins", len(cfg.AllowLogins))
 	return serveAll(ctx, []listener{{adminSrv, adminLn}, {viewSrv, viewLn}})
+}
+
+// viewHandler builds the read-only handler and limits it to cfg.AllowLogins.
+func viewHandler(cfg config, st *store.Store, logger *slog.Logger) http.Handler {
+	return view.AllowLogins(cfg.AllowLogins, view.New(st, logger))
 }
 
 func newServer(h http.Handler) *http.Server {

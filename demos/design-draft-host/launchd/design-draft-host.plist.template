@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>local.design-draft-host</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__BINARY__</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>__WORKDIR__</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>DDH_DATA_DIR</key>
+		<string>__DATA_DIR__</string>
+		<key>DDH_ALLOW_LOGINS</key>
+		<string>__ALLOW_LOGINS__</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>__LOG_DIR__/design-draft-host.log</string>
+	<key>StandardErrorPath</key>
+	<string>__LOG_DIR__/design-draft-host.log</string>
+</dict>
+</plist>
