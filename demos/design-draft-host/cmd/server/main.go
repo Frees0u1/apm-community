@@ -5,6 +5,9 @@
 //	DDH_DATA_DIR    data folder (default "data")
 //	DDH_ADMIN_ADDR  admin listener (default 127.0.0.1:8791)
 //	DDH_VIEW_ADDR   read-only view listener (default 127.0.0.1:8792)
+//	DDH_ROOTS       folders that push_revision may read, separated by the path
+//	                list separator (default: the repository root and its
+//	                .worktrees folder, found from the working folder)
 //	DDH_ALLOW_LOGINS  comma-separated tailnet logins allowed on the view
 //	                  listener (default: empty, no limit)
 //
@@ -21,12 +24,14 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"design-draft-host/internal/admin"
+	"design-draft-host/internal/mcpserver"
 	"design-draft-host/internal/store"
 	"design-draft-host/internal/view"
 )
@@ -41,9 +46,84 @@ type config struct {
 	DataDir   string
 	AdminAddr string
 	ViewAddr  string
+	// Roots are the absolute folders that push_revision may read. Empty means
+	// DDH_ROOTS is not set: run then uses defaultRoots.
+	Roots []string
 	// AllowLogins limits the view listener to these tailnet logins. Empty
 	// means no limit.
 	AllowLogins []string
+}
+
+// parseRoots splits a list of absolute folders with os.PathListSeparator. It
+// skips empty items and refuses a relative one.
+func parseRoots(list string) ([]string, error) {
+	var roots []string
+	for _, r := range filepath.SplitList(list) {
+		if r == "" {
+			continue
+		}
+		if !filepath.IsAbs(r) {
+			return nil, fmt.Errorf("root %q: the path must be absolute", r)
+		}
+		roots = append(roots, filepath.Clean(r))
+	}
+	return roots, nil
+}
+
+// defaultRoots walks up from start to the first folder that has a .git entry
+// and returns the roots of the path policy for it. It returns nil when there is
+// no such folder.
+//
+// In a linked worktree, .git is a file. The roots are then the main repository
+// and its .worktrees folder, and also the worktree itself, which can lie
+// outside both. A worktree that the engine creates elsewhere needs DDH_ROOTS.
+func defaultRoots(start string) []string {
+	for dir := start; ; {
+		if fi, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			if fi.Mode().IsRegular() {
+				if main := mainRepoRoot(dir); main != "" && main != dir {
+					return append(store.DefaultRoots(main), dir)
+				}
+			}
+			return store.DefaultRoots(dir)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return nil
+		}
+		dir = parent
+	}
+}
+
+// mainRepoRoot returns the main repository folder of the linked worktree in
+// dir. It follows the gitdir line of the .git file, then the commondir file of
+// that folder. It returns "" when a file is missing or has another form.
+func mainRepoRoot(dir string) string {
+	raw, err := os.ReadFile(filepath.Join(dir, ".git"))
+	if err != nil {
+		return ""
+	}
+	gitdir, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir:")
+	if !ok {
+		return ""
+	}
+	gitdir = strings.TrimSpace(gitdir)
+	if !filepath.IsAbs(gitdir) {
+		gitdir = filepath.Join(dir, gitdir)
+	}
+	common, err := os.ReadFile(filepath.Join(gitdir, "commondir"))
+	if err != nil {
+		return ""
+	}
+	commonDir := strings.TrimSpace(string(common))
+	if !filepath.IsAbs(commonDir) {
+		commonDir = filepath.Join(gitdir, commonDir)
+	}
+	commonDir = filepath.Clean(commonDir)
+	if filepath.Base(commonDir) != ".git" {
+		return ""
+	}
+	return filepath.Dir(commonDir)
 }
 
 // parseLoopback checks that addr is 127.0.0.1 with a port, and returns it in
@@ -82,6 +162,9 @@ func loadConfig(getenv func(string) string) (config, error) {
 	}
 	if c.AdminAddr == c.ViewAddr {
 		return config{}, errors.New("DDH_ADMIN_ADDR and DDH_VIEW_ADDR must differ")
+	}
+	if c.Roots, err = parseRoots(getenv("DDH_ROOTS")); err != nil {
+		return config{}, fmt.Errorf("DDH_ROOTS: %w", err)
 	}
 	c.AllowLogins = splitList(getenv("DDH_ALLOW_LOGINS"))
 	return c, nil
@@ -129,7 +212,23 @@ func run(logger *slog.Logger) error {
 		adminLn.Close()
 		return err
 	}
-	adminSrv := newServer(admin.New(st, token, port, logger))
+	roots := cfg.Roots
+	if len(roots) == 0 {
+		wd, _ := os.Getwd()
+		roots = defaultRoots(wd)
+	}
+	policy, err := store.NewPathPolicy(roots, st.Dir())
+	if err != nil {
+		adminLn.Close()
+		viewLn.Close()
+		return err
+	}
+	if len(roots) == 0 {
+		logger.Warn("no source roots: push_revision with a path is refused; set DDH_ROOTS")
+	}
+	logger.Info("source roots for push_revision", "roots", roots)
+	mcpHandler := mcpserver.New(st, policy, "http://"+cfg.ViewAddr, logger)
+	adminSrv := newServer(admin.New(st, token, port, logger, mcpHandler))
 	viewSrv := newServer(viewHandler(cfg, st, logger))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

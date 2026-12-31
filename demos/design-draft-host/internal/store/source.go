@@ -121,6 +121,36 @@ func FromDir(dir string) Source {
 	}}
 }
 
+// FromPath makes a source from one local file: a zip archive, a gzip-compressed
+// tar archive or a plain file, by its name. The caller has already checked the
+// path against the path policy. The source opens the file when it loads, never
+// follows a link in the last element, and closes the file after the load.
+func FromPath(path string) Source {
+	return Source{load: func(opts Options) (*Unpacked, error) {
+		f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		fi, err := f.Stat()
+		if err != nil {
+			return nil, err
+		}
+		if !fi.Mode().IsRegular() {
+			return nil, fmt.Errorf("%w: source is not a regular file", ErrSpecialFile)
+		}
+		lower := strings.ToLower(filepath.Base(path))
+		switch {
+		case strings.HasSuffix(lower, ".zip"):
+			return FromZip(f, fi.Size()).Load(opts)
+		case strings.HasSuffix(lower, ".tar.gz"), strings.HasSuffix(lower, ".tgz"):
+			return FromTarGz(f).Load(opts)
+		default:
+			return FromFile(filepath.Base(path), f).Load(opts)
+		}
+	}}
+}
+
 var errChanged = errors.New("file changed after the folder was read")
 
 // openRegular opens path without following a link, and checks that the opened

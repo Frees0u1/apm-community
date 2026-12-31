@@ -78,6 +78,10 @@ var allowedExtensions = setOf(
 
 var textExtensions = setOf("html", "htm", "css", "js", "mjs", "json", "txt", "md", "svg")
 
+// IsTextFile reports whether name has a text extension that a tool may read
+// as UTF-8 text.
+func IsTextFile(name string) bool { return textExtensions[extOf(name)] }
+
 func setOf(items ...string) map[string]bool {
 	m := make(map[string]bool, len(items))
 	for _, s := range items {
