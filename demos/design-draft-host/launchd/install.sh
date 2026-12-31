@@ -17,7 +17,29 @@ LABEL="local.design-draft-host"
 demo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 template="$demo/launchd/design-draft-host.plist.template"
 binary="$demo/bin/design-draft-host"
-data_dir="${DDH_DATA_DIR:-$demo/data}"
+log_dir="$HOME/Library/Logs/design-draft-host"
+plist="$HOME/Library/LaunchAgents/$LABEL.plist"
+domain="gui/$(id -u)"
+
+# installed_value KEY prints the value of KEY in the installed plist, if any.
+installed_value() {
+	plutil -extract "EnvironmentVariables.$1" raw -o - "$plist" 2>/dev/null || true
+}
+
+# A variable that is not set keeps its installed value, so a second run from a
+# new shell cannot drop the allowlist or move the data folder. A variable that
+# is set to an empty string clears it.
+if [ "${DDH_ALLOW_LOGINS+set}" = set ]; then
+	allow_logins="$DDH_ALLOW_LOGINS"
+else
+	allow_logins="$(installed_value DDH_ALLOW_LOGINS)"
+fi
+if [ -n "${DDH_DATA_DIR:-}" ]; then
+	data_dir="$DDH_DATA_DIR"
+else
+	data_dir="$(installed_value DDH_DATA_DIR)"
+	[ -n "$data_dir" ] || data_dir="$demo/data"
+fi
 case "$data_dir" in
 /*) ;;
 *)
@@ -25,9 +47,6 @@ case "$data_dir" in
 	exit 2
 	;;
 esac
-log_dir="$HOME/Library/Logs/design-draft-host"
-plist="$HOME/Library/LaunchAgents/$LABEL.plist"
-domain="gui/$(id -u)"
 
 xml_escape() {
 	local s="$1"
@@ -47,7 +66,7 @@ render() {
 	out="${out//__DATA_DIR__/$(xml_escape "$data_dir")}"
 	out="${out//__LOG_DIR__/$(xml_escape "$log_dir")}"
 	# Last, so that a login cannot hold another placeholder.
-	out="${out//__ALLOW_LOGINS__/$(xml_escape "${DDH_ALLOW_LOGINS:-}")}"
+	out="${out//__ALLOW_LOGINS__/$(xml_escape "$allow_logins")}"
 	printf '%s\n' "$out"
 }
 
@@ -66,8 +85,23 @@ case "${1:-}" in
 	render >"$plist"
 	plutil -lint "$plist" >/dev/null
 	launchctl bootout "$domain/$LABEL" 2>/dev/null || true
-	launchctl bootstrap "$domain" "$plist"
-	echo "installed $LABEL (log: $log_dir/design-draft-host.log)"
+	# bootout returns before launchd has removed the service. Wait for it.
+	for _ in $(seq 1 20); do
+		launchctl print "$domain/$LABEL" >/dev/null 2>&1 || break
+		sleep 0.25
+	done
+	# Retry bootstrap: it can still fail with an I/O error just after bootout.
+	for attempt in 1 2 3 4 5; do
+		launchctl bootstrap "$domain" "$plist" && break
+		[ "$attempt" -lt 5 ] || exit 1
+		sleep 1
+	done
+	n=0
+	if [ -n "$allow_logins" ]; then
+		n="$(printf '%s' "$allow_logins" | tr ',' '\n' | awk 'NF { n++ } END { print n + 0 }')"
+	fi
+	echo "installed $LABEL with $n allowed login(s) (log: $log_dir/design-draft-host.log)"
+	[ "$n" -gt 0 ] || echo "warning: no allowlist, every tailnet user can read the drafts" >&2
 	;;
 *)
 	echo "usage: $0 [--print | --uninstall]" >&2

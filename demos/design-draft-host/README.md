@@ -130,7 +130,9 @@ When `DDH_ALLOW_LOGINS` is set, the `Tailscale-User-Login` header and the `Host`
 - The listener refuses every other request with a plain-text 403 and `Cache-Control: no-store`. A tagged node has no login header, so it gets 403 unless the request is local. A request with a loopback `Host` and a forwarding header also gets 403.
 - The 403 response and the log hold no login. The start log gives only the number of logins.
 
-`tailscale serve` removes any `Tailscale-User-*` header that a client sends, and sets its own. A client on the tailnet cannot spoof the login. A local process can send any header, but a local process can already read the same data.
+The HTTP proxy form of `tailscale serve` removes any `Tailscale-User-*` header that a client sends, and sets its own. It also adds `X-Forwarded-For` and `X-Forwarded-Host`. A client on the tailnet cannot spoof the login. A local process can send any header, but a local process can already read the same data.
+
+The allowlist holds only with the HTTP proxy form, which has an `http://` target. The `--tcp` and `--tls-terminated-tcp` forms forward raw bytes. They remove no header and add no header. A tailnet peer can then send a forged login or a loopback `Host`, and pass the allowlist. Never use them for the view listener.
 
 ## Tailnet preview
 
@@ -150,6 +152,7 @@ tailscale serve --https=8443 off
 
 - Never expose the admin listener with `tailscale serve`. It holds the write routes and the token.
 - Never use `tailscale funnel`. It makes the listener public.
+- Never use `--tcp` or `--tls-terminated-tcp` for the view listener. Use only the HTTP proxy form above, with an `http://` target. The allowlist does not hold with a raw forward.
 - To limit the viewers, set `DDH_ALLOW_LOGINS` before the server starts.
 
 This repository holds no tailnet name and no login. Keep them in your own environment.
@@ -164,7 +167,10 @@ DDH_ALLOW_LOGINS=<login>,<login> demos/design-draft-host/launchd/install.sh
 
 - The script builds `bin/design-draft-host` with `go build`. launchd has a short `PATH` and cannot use `go run`.
 - The script fills `launchd/design-draft-host.plist.template` with absolute paths, and writes the result to `~/Library/LaunchAgents/local.design-draft-host.plist`. Then it loads the agent.
-- The script reads `DDH_ALLOW_LOGINS` and `DDH_DATA_DIR` from the environment at install time. `DDH_DATA_DIR` must be an absolute path. Run it again to change them.
+- The script reads `DDH_ALLOW_LOGINS` and `DDH_DATA_DIR` from the environment at install time. `DDH_DATA_DIR` must be an absolute path.
+- When you run the script again, a variable that is not set keeps the value of the installed plist. To change a value, set it. To remove the allowlist, set `DDH_ALLOW_LOGINS=` to an empty string.
+- The script prints the number of allowed logins, and a warning when the number is 0.
+- The script waits until launchd has removed the old agent, and then loads the new one.
 - `install.sh --print` writes the filled plist to standard output. It changes nothing.
 - `install.sh --uninstall` unloads the agent and removes the plist.
 - The agent writes its log to `~/Library/Logs/design-draft-host/design-draft-host.log`.
