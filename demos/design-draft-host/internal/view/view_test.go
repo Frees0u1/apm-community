@@ -216,6 +216,30 @@ func TestContentTypesAndNoListing(t *testing.T) {
 	}
 }
 
+// Only a font, script or style load gets CORS. A fetch() from another site
+// must not read a draft file.
+func TestCORSOnlyForSubresourceLoads(t *testing.T) {
+	e := newEnv(t)
+	e.draft("a", 0, 0)
+	e.upload("a", map[string]string{"index.html": "<p>x</p>", "data.json": "{}", "f.js": "1"})
+	for dest, want := range map[string]string{
+		"": "", "empty": "", "document": "", "iframe": "", "image": "",
+		"font": "*", "script": "*", "style": "*",
+	} {
+		for _, p := range []string{"/d/a/r1/index.html", "/d/a/r1/data.json", "/d/a/r1/f.js"} {
+			req := httptest.NewRequest("GET", p, nil)
+			if dest != "" {
+				req.Header.Set("Sec-Fetch-Dest", dest)
+			}
+			rec := httptest.NewRecorder()
+			e.view.ServeHTTP(rec, req)
+			if got := rec.Header().Get("Access-Control-Allow-Origin"); got != want {
+				t.Errorf("GET %s with dest %q: ACAO = %q, want %q", p, dest, got, want)
+			}
+		}
+	}
+}
+
 func TestNosniffOnEveryResponse(t *testing.T) {
 	e := newEnv(t)
 	e.draft("a", 1, 0)

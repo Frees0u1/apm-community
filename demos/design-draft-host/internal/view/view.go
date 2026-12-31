@@ -320,8 +320,14 @@ func (s *server) serveFile(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("Content-Security-Policy", fileCSP)
 	// The sandboxed frame has an opaque origin. Fonts and module scripts need
-	// CORS. The files are public to everyone who reaches this listener.
-	h.Set("Access-Control-Allow-Origin", "*")
+	// CORS. Send the header only for those loads. The browser sets
+	// Sec-Fetch-Dest and a page cannot change it, so a fetch() from another
+	// site (destination "empty") cannot read an HTML or JSON file.
+	h.Add("Vary", "Sec-Fetch-Dest")
+	switch r.Header.Get("Sec-Fetch-Dest") {
+	case "font", "script", "style":
+		h.Set("Access-Control-Allow-Origin", "*")
+	}
 	http.ServeContent(w, r, "", info.ModTime(), f)
 }
 
