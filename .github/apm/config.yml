@@ -165,6 +165,35 @@ review:
 # The keys `providers` (adapter overrides, model tiers) and `stats` (prices) have their home in settings.yml or in a
 # machine profile, not in this file. Set them with `apm-flow settings set` or `apm-flow profile set`.
 
+# Repository permission rules for each role. The first match wins. Kit tier-0 denials always come first.
+# The Go demos (demos/voiceover-studio, demos/design-draft-host) use the `go -C demos/<name> ...` form, the same form
+# as the checks above. These rules let the implementer run the Go toolchain in one demo folder without a maintainer
+# decision. They do not allow `go env -w`, `go install` or a `go` command outside demos/.
+# In a `command` rule, `*` matches any text, also `/`, `..` and spaces. Thus the `ask` rules come first: they keep
+# a path out of demos/, a wrapper program (-exec, -toolexec) and `go run <module>@<version>` with the maintainer.
+permissions:
+  rules:
+    implementer:
+      - {match: "command go -C demos/.. *", decision: ask, reason: "Go: -C goes out of demos/"}
+      - {match: "command go -C demos/../*", decision: ask, reason: "Go: -C goes out of demos/"}
+      - {match: "command go -C demos/*/.. *", decision: ask, reason: "Go: -C goes out of the demo folder"}
+      - {match: "command go -C demos/*/../*", decision: ask, reason: "Go: -C goes out of the demo folder"}
+      - {match: "command go * -toolexec*", decision: ask, reason: "Go: -toolexec runs another program"}
+      - {match: "command go * -exec *", decision: ask, reason: "Go: -exec runs another program"}
+      - {match: "command go -C demos/* run *@*", decision: ask, reason: "Go: runs a remote module"}
+      - {match: "command go version", decision: allow, reason: "Go toolchain: version"}
+      - {match: "command go env", decision: allow, reason: "Go toolchain: read the environment"}
+      - {match: "command go env GO*", decision: allow, reason: "Go toolchain: read one environment variable"}
+      - {match: "command go -C demos/* build *", decision: allow, reason: "Go demo: build"}
+      - {match: "command go -C demos/* test *", decision: allow, reason: "Go demo: test"}
+      - {match: "command go -C demos/* vet *", decision: allow, reason: "Go demo: vet"}
+      - {match: "command go -C demos/* fmt *", decision: allow, reason: "Go demo: format"}
+      - {match: "command go -C demos/* run *", decision: allow, reason: "Go demo: run the server or a tool of the demo"}
+      - {match: "command go -C demos/* list *", decision: allow, reason: "Go demo: list packages and modules"}
+      - {match: "command go -C demos/* doc *", decision: allow, reason: "Go demo: read package docs"}
+      - {match: "command go -C demos/* mod *", decision: allow, reason: "Go demo: go.mod and go.sum (tidy, download, why)"}
+      - {match: "command go -C demos/* get *", decision: allow, reason: "Go demo: add or update a dependency in go.mod"}
+
 labels:
   - {name: Backlog, group: state, color: "cfd3d7", description: "OK to schedule; maintainer- or agent-filed"}
   - {name: Triage, group: state, color: "F9D0C4", description: "A maintainer must decide first"}
