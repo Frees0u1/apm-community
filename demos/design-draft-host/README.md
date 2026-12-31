@@ -1,6 +1,6 @@
 # design-draft-host
 
-A Go demo that keeps design drafts and their revisions on disk. This first step has the storage package only. It has no server yet.
+A Go demo that keeps design drafts and their revisions on disk. The service has an admin listener with a REST API and a drag-and-drop page. The view listener is not part of this step.
 
 ## What it does
 
@@ -30,7 +30,59 @@ The store writes under one data folder:
 <data>/tmp/
 ```
 
-The store empties `<data>/tmp/` when it opens. The `.gitignore` of this demo ignores `data/`. The later binary reads the folder from the `DDH_DATA_DIR` variable.
+The store empties `<data>/tmp/` when it opens. The `.gitignore` of this demo ignores `data/`. The server reads the folder from the `DDH_DATA_DIR` variable.
+
+The server also keeps the admin token in `<data>/token`.
+
+## Start the service
+
+```
+go -C demos/design-draft-host run ./cmd/server
+```
+
+Then open `http://127.0.0.1:8791/` in a browser. The page lists the drafts. Create a draft, then drop a zip, a tar.gz, one file or a folder on it. The page has the same actions as the API: edit, archive, delete a draft and delete a revision.
+
+| Variable | Default | Use |
+|---|---|---|
+| `DDH_DATA_DIR` | `data` | The data folder |
+| `DDH_ADMIN_ADDR` | `127.0.0.1:8791` | The admin listener |
+| `DDH_VIEW_ADDR` | `127.0.0.1:8792` | Reserved for the view listener. The server only checks the value. |
+
+Both addresses must be `127.0.0.1` with a port. The server stops at start when an address has another host, a host name, IPv6 or no port.
+
+## Admin API
+
+The admin listener has these routes. A JSON body is limited to 64 KiB. An error response is `{"error": "<text>"}`.
+
+| Route | Use |
+|---|---|
+| `GET /` | The admin page. This is the only response that holds the token. |
+| `GET /api/drafts` | List the drafts. |
+| `POST /api/drafts` | Create a draft. Body: `slug`, `title`, `pr`, `issue`. Answer: 201. |
+| `GET /api/drafts/{slug}` | Get one draft. |
+| `PATCH /api/drafts/{slug}` | Change `title`, `pr`, `issue` or `status` (`active` or `archived`). |
+| `DELETE /api/drafts/{slug}` | Delete a draft with its revisions. Answer: 204. |
+| `POST /api/drafts/{slug}/revisions` | Upload a revision. Answer: 201. |
+| `DELETE /api/drafts/{slug}/revisions/{n}` | Delete one revision. Answer: 204. |
+
+An upload is `multipart/form-data`. The part field `files` holds the files. The text fields `note` and `commit` are optional.
+
+- One part named `*.zip` is a zip archive.
+- One part named `*.tar.gz` or `*.tgz` is a gzip-compressed tar archive.
+- One part with a plain name is one file.
+- Several parts, or a part name with a `/`, are a folder. Each part name is the relative path.
+
+The server maps errors to status codes: 400 for an invalid slug, status, archive or file, 404 for a missing draft or revision, 409 for a draft that exists, and 413 for a body or a revision over the limit.
+
+## Safety checks
+
+The admin listener runs three checks on every route:
+
+1. The `Host` header must be `127.0.0.1` or `localhost` with the port of the listener. Other values get 403. This stops DNS rebinding.
+2. `http.NewCrossOriginProtection` refuses a cross-origin write.
+3. Each write (`POST`, `PATCH`, `DELETE`) needs the header `X-DDH-Token`. The server compares it in constant time. A missing or wrong token gets 403.
+
+At first start, the server creates the token in `<data>/token` with mode 0600. Later starts read the file. The server refuses a token file that is empty or that has a wider mode. The token is in the `<meta name="ddh-token">` tag of the admin page. No API response, no error response and no log line holds it.
 
 ## Run the tests
 
