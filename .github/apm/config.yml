@@ -52,6 +52,12 @@ commands:
   # For a separate deploy flow; the engine's merge never runs it (workflow/spec/merge.md). Empty means none.
   deploy: ""
 
+# apm-flow test runs commands.test in this container (Python 3.12 and uv). The setup command runs inside the
+# container before the test command. Without a container runtime, the test runs on the host with a warning line.
+testContainer:
+  dockerfile: .github/apm/test-container.Dockerfile
+  setup: uv sync --all-packages --locked
+
 # Checks the implementer runs before each push; CI (.github/workflows/ci.yml) runs the same commands.
 # A check written as {command, paths} applies only when a changed file matches one of its paths.
 # A demo of another stack adds its own checks here, scoped to its folder.
