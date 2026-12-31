@@ -18,6 +18,13 @@ demo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 template="$demo/launchd/design-draft-host.plist.template"
 binary="$demo/bin/design-draft-host"
 data_dir="${DDH_DATA_DIR:-$demo/data}"
+case "$data_dir" in
+/*) ;;
+*)
+	echo "DDH_DATA_DIR must be an absolute path: launchd runs the server in the demo folder" >&2
+	exit 2
+	;;
+esac
 log_dir="$HOME/Library/Logs/design-draft-host"
 plist="$HOME/Library/LaunchAgents/$LABEL.plist"
 domain="gui/$(id -u)"

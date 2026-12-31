@@ -164,7 +164,7 @@ DDH_ALLOW_LOGINS=<login>,<login> demos/design-draft-host/launchd/install.sh
 
 - The script builds `bin/design-draft-host` with `go build`. launchd has a short `PATH` and cannot use `go run`.
 - The script fills `launchd/design-draft-host.plist.template` with absolute paths, and writes the result to `~/Library/LaunchAgents/local.design-draft-host.plist`. Then it loads the agent.
-- The script reads `DDH_ALLOW_LOGINS` and `DDH_DATA_DIR` from the environment at install time. Run it again to change them.
+- The script reads `DDH_ALLOW_LOGINS` and `DDH_DATA_DIR` from the environment at install time. `DDH_DATA_DIR` must be an absolute path. Run it again to change them.
 - `install.sh --print` writes the filled plist to standard output. It changes nothing.
 - `install.sh --uninstall` unloads the agent and removes the plist.
 - The agent writes its log to `~/Library/Logs/design-draft-host/design-draft-host.log`.
