@@ -32,4 +32,4 @@ A check in `.github/apm/config.yml` with `paths` applies only when a changed fil
 
 ## Workflow
 
-This repository uses the APM workflow. The settings that all contributors share are in `.github/apm/config.yml`. Your own settings stay in your local APM profile. Machine keys go in the `settings.yml` of each machine. For example, put `permissions.loopbackPorts: [8080, 8790]` there to reach the voiceover-studio and thumbnails servers.
+This repository uses the APM workflow. The settings that all contributors share are in `.github/apm/config.yml`. Your own settings stay in your local APM profile. Machine keys go in the `settings.yml` of each machine. For example, put `permissions.loopbackPorts: [8080, 8790, 8791, 8792]` there to reach the voiceover-studio, thumbnails and design-draft-host servers.

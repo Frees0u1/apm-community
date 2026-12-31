@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ddh-token" content="{{TOKEN}}">
+<title>Design drafts · admin</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="bar">
+  <h1>Design drafts</h1>
+  <form id="create" class="create" autocomplete="off">
+    <input name="slug" placeholder="slug" required pattern="[a-z0-9][a-z0-9\-]{0,63}" aria-label="Slug">
+    <input name="title" placeholder="title" aria-label="Title">
+    <input name="pr" type="number" min="0" placeholder="PR" aria-label="PR number">
+    <input name="issue" type="number" min="0" placeholder="issue" aria-label="Issue number">
+    <button type="submit">New draft</button>
+  </form>
+</header>
+<p id="status" class="status" role="status" aria-live="polite"></p>
+<main id="drafts" class="drafts"></main>
+<p id="empty" class="empty" hidden>No drafts yet. Create one above, then drop a zip, a tar.gz, a file or a folder on it.</p>
+<script src="/app.js"></script>
+</body>
+</html>
