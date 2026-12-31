@@ -78,11 +78,11 @@ The server maps errors to status codes: 400 for an invalid slug, status, archive
 
 The admin listener runs three checks on every route:
 
-1. The `Host` header must be `127.0.0.1` or `localhost` with the port of the listener. Other values get 403. This stops DNS rebinding.
+1. The `Host` header must be `127.0.0.1` or `localhost` with the port of the listener. For port 80, the port may be absent, as browsers send it. Other values get 403. This stops DNS rebinding.
 2. `http.NewCrossOriginProtection` refuses a cross-origin write.
 3. Each write (`POST`, `PATCH`, `DELETE`) needs the header `X-DDH-Token`. The server compares it in constant time. A missing or wrong token gets 403.
 
-At first start, the server creates the token in `<data>/token` with mode 0600. Later starts read the file. The server refuses a token file that is empty or that has a wider mode. The token is in the `<meta name="ddh-token">` tag of the admin page. No API response, no error response and no log line holds it.
+At first start, the server creates the token in `<data>/token` with mode 0600. Later starts read the file. The server refuses a token file that has a wider mode or that does not hold 64 lowercase hex characters. To make a new token, delete the file. The token is in the `<meta name="ddh-token">` tag of the admin page. No API response, no error response and no log line holds it.
 
 ## Run the tests
 

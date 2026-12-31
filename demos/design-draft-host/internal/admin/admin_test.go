@@ -431,6 +431,34 @@ func TestWrongHostRefused(t *testing.T) {
 	}
 }
 
+// A browser sends no port in the Host header when the listener uses port 80.
+func TestHostWithoutPortOnPort80(t *testing.T) {
+	e := newEnv(t, 0)
+	logger := slog.New(slog.NewTextHandler(e.logs, nil))
+	h80 := New(e.st, e.token, "80", logger)
+	get := func(h http.Handler, host string) int {
+		req := httptest.NewRequest("GET", "/", nil)
+		req.Host = host
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for _, host := range []string{"127.0.0.1", "localhost", "127.0.0.1:80", "localhost:80"} {
+		if code := get(h80, host); code != 200 {
+			t.Errorf("port 80, Host %q: status %d, want 200", host, code)
+		}
+	}
+	for _, host := range []string{"evil.example", "evil.example:80", "127.0.0.1:8080", "", "127.0.0.2"} {
+		if code := get(h80, host); code != 403 {
+			t.Errorf("port 80, Host %q: status %d, want 403", host, code)
+		}
+	}
+	// Another port still needs the port in the Host header.
+	if code := get(e.h, "127.0.0.1"); code != 403 {
+		t.Errorf("port %s, Host without port: status %d, want 403", testPort, code)
+	}
+}
+
 func TestPageHoldsTokenOnlyInMeta(t *testing.T) {
 	e := newEnv(t, 0)
 	rec := e.do("GET", "/", nil)

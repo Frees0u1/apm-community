@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -17,8 +18,8 @@ const tokenFile = "token"
 
 // LoadOrCreateToken returns the admin token of the data folder. At first start
 // it creates <dataDir>/token with mode 0600 and O_EXCL. Later starts read the
-// file. It refuses a file that is empty, that is not a regular file or that has
-// a mode wider than 0600.
+// file. It refuses a file that is not a regular file, that has a mode wider
+// than 0600 or that does not hold 64 lowercase hex characters.
 func LoadOrCreateToken(dataDir string) (string, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return "", err
@@ -57,11 +58,16 @@ func LoadOrCreateToken(dataDir string) (string, error) {
 		return "", err
 	}
 	token = strings.TrimSpace(string(data))
-	if token == "" {
-		return "", fmt.Errorf("token file %s is empty", path)
+	if !tokenForm.MatchString(token) {
+		return "", fmt.Errorf("token file %s is not 64 lowercase hex characters: delete the file to make a new token", path)
 	}
 	return token, nil
 }
+
+// tokenForm is the form of the token that the server writes. The admin page
+// puts the token in an HTML attribute without escaping, so only this form is
+// accepted.
+var tokenForm = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // tokenMatches compares two tokens in constant time. It hashes both values, so
 // the comparison time does not depend on the length of the supplied value.

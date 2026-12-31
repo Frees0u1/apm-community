@@ -3,6 +3,7 @@ package admin
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -53,8 +54,24 @@ func TestTokenFileRefusals(t *testing.T) {
 	if _, err := LoadOrCreateToken(write(t, 0o600, " \n")); err == nil {
 		t.Error("an empty token file was accepted")
 	}
-	if tok, err := LoadOrCreateToken(write(t, 0o400, "secret\n")); err != nil || tok != "secret" {
+	valid := strings.Repeat("ab12", 16)
+	if tok, err := LoadOrCreateToken(write(t, 0o400, valid+"\n")); err != nil || tok != valid {
 		t.Errorf("a read-only token file gave %q, %v", tok, err)
+	}
+	// A token that the server did not write: the page puts it in an HTML
+	// attribute, so only the 64-character hex form is accepted.
+	for name, content := range map[string]string{
+		"short":     "secret\n",
+		"one char":  "a\n",
+		"quote":     strings.Repeat("a", 63) + "\"\n",
+		"bracket":   strings.Repeat("a", 62) + "\"><script>",
+		"uppercase": strings.ToUpper(valid) + "\n",
+		"too long":  valid + "ab\n",
+		"inner gap": valid[:30] + " " + valid[31:] + "\n",
+	} {
+		if _, err := LoadOrCreateToken(write(t, 0o600, content)); err == nil {
+			t.Errorf("token file %q was accepted", name)
+		}
 	}
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "token"), 0o700); err != nil {
@@ -66,7 +83,7 @@ func TestTokenFileRefusals(t *testing.T) {
 	// A link is not a regular file for Lstat.
 	dir = t.TempDir()
 	target := filepath.Join(t.TempDir(), "real")
-	os.WriteFile(target, []byte("secret"), 0o600)
+	os.WriteFile(target, []byte(strings.Repeat("ab12", 16)), 0o600)
 	if err := os.Symlink(target, filepath.Join(dir, "token")); err != nil {
 		t.Fatal(err)
 	}

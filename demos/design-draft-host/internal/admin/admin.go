@@ -115,6 +115,10 @@ func (s *server) logRequests(next http.Handler) http.Handler {
 func (s *server) checkHost(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, port, err := net.SplitHostPort(r.Host)
+		if err != nil && s.port == "80" {
+			// A browser sends no port in the Host header for port 80.
+			host, port, err = r.Host, s.port, nil
+		}
 		if err != nil || port != s.port || (host != "127.0.0.1" && host != "localhost") {
 			writeError(w, http.StatusForbidden, "host not allowed")
 			return
