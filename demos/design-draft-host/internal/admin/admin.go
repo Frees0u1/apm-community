@@ -99,9 +99,14 @@ func (w *statusWriter) WriteHeader(code int) {
 	w.ResponseWriter.WriteHeader(code)
 }
 
-// Unwrap lets http.ResponseController reach the real writer, so a streamed
-// response (SSE) can flush through the request log.
+// Unwrap lets http.ResponseController reach the real writer.
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// Flush lets a streamed response (SSE) flush through the request log, also for
+// code that asserts http.Flusher and does not use http.ResponseController.
+func (w *statusWriter) Flush() {
+	http.NewResponseController(w.ResponseWriter).Flush()
+}
 
 // logRequests logs the method, the path and the status. It never logs a
 // header, a query or a body, so the token cannot reach the log.

@@ -396,6 +396,26 @@ func TestMCPMountSkipsTokenOnlyForMCP(t *testing.T) {
 	}
 }
 
+// A streamed response must flush through the request log, with both ways to
+// flush.
+func TestFlushReachesClient(t *testing.T) {
+	e := newEnv(t, 0)
+	for name, flush := range map[string]func(http.ResponseWriter){
+		"Flusher":            func(w http.ResponseWriter) { w.(http.Flusher).Flush() },
+		"ResponseController": func(w http.ResponseWriter) { http.NewResponseController(w).Flush() },
+	} {
+		stub := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { flush(w) })
+		h := New(e.st, e.token, testPort, slog.New(slog.NewTextHandler(io.Discard, nil)), stub)
+		req := httptest.NewRequest("GET", "/mcp", nil)
+		req.Host = "127.0.0.1:" + testPort
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if !rec.Flushed {
+			t.Errorf("%s: the flush did not reach the response writer", name)
+		}
+	}
+}
+
 func TestTokenMatches(t *testing.T) {
 	if !tokenMatches("abc", "abc") || tokenMatches("abc", "abd") || tokenMatches("abc", "") || tokenMatches("abc", "abcd") {
 		t.Fatal("tokenMatches gives a wrong answer")
