@@ -346,12 +346,12 @@ func TestWriteNeedsToken(t *testing.T) {
 	wantStatus(t, e.upload("d", nil, []part{{"files", "a.html", indexHTML}}), 201)
 	for _, rt := range writeRoutes {
 		for name, opts := range map[string][]reqOpt{
-			"no token":      nil,
-			"empty token":   {withToken("")},
-			"wrong token":   {withToken("wrong")},
-			"prefix token":  {withToken(e.token[:len(e.token)-1])},
-			"longer token":  {withToken(e.token + "0")},
-			"lowercase hdr": {withHeader("x-ddh-token-x", e.token)},
+			"no token":     nil,
+			"empty token":  {withToken("")},
+			"wrong token":  {withToken("wrong")},
+			"prefix token": {withToken(e.token[:len(e.token)-1])},
+			"longer token": {withToken(e.token + "0")},
+			"other header": {withHeader("x-ddh-token-x", e.token)},
 		} {
 			rec := e.do(rt.method, rt.path, strings.NewReader("{}"), opts...)
 			if rec.Code != 403 {
