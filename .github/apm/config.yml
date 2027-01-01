@@ -9,6 +9,20 @@ maintainers: [Frees0u1]
 # Agents start every title, body and comment with [<agent>], e.g. [claude].
 agentPrefix: true
 
+# Repository guidance for agents: preferences only (workflow/spec/config.md of the kit). The engine puts it in the
+# role prompts. The MCP server itself is a machine setting (mcp.servers in settings.yml), not a repository key.
+guidance: |
+  Design prototypes: use the MCP server design-draft-host to store and preview them. Prototypes do not go into git or to GitHub.
+  1. Put the static prototype (HTML, CSS, JS and images) in .apm/tmp/proto/ of your own worktree. The entry file is index.html.
+  2. If no draft exists for the PR, call create_draft with pr: <PR number>. The default slug is pr-<n>.
+  3. Call push_revision with path set to the absolute path of .apm/tmp/proto/. For a small prototype, you can send the files inline with files.
+  4. In the PR body, write "Prototype: design-draft-host <slug>/r<N>". Use the reference that the tool returns.
+  Do not write a preview URL, host name or network address in a PR, comment or commit. This repository is public.
+  Other tools: list_drafts and get_draft find drafts. get_revision and read_file show one revision. update_draft changes the title, the linked PR or issue, or the archive state.
+  Do not call delete_revision or delete_draft unless a maintainer asks for it.
+  Push a new revision for each change to a prototype. A new revision does not replace an old one.
+  The server can be unavailable: no design-draft-host tool is in your tool list, or a call cannot connect. Then write that in the handover. Do not upload the prototype in a different way.
+
 # On a PR a maintainer opened (GitHub forbids self-approval), this exact comment after the newest commit approves it.
 approveCommand: /approve
 
